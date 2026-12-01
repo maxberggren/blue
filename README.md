@@ -100,10 +100,34 @@ blue skill install                                  # install the agent skill to
 
 ## MCP Server (for Claude, Cursor, Antigravity, etc.)
 
-`blue mcp` exposes a native Model Context Protocol (JSON-RPC 2.0 over stdio) server. It is **read-only + safe drafts by default** (`blue_status`, `blue_list_threads`, `blue_read_messages`, `blue_search_messages`, `blue_list_contacts`, `blue_draft_message`). Pass `--allow-send` if you also want to expose `blue_send_message`.
+`blue mcp` runs a local Model Context Protocol (MCP `2024-11-05`, JSON-RPC 2.0 over stdio) server so local AI agents can inspect conversations, search messages, stage drafts in the open `blue` window, and optionally send replies.
 
-Example MCP client config:
+It is **read-only + safe drafts by default**. Pass `--allow-send` to opt in to `blue_send_message`.
 
+### Exposed tools
+
+| Tool | Mode | Description |
+|---|---|---|
+| `blue_status` | Default | Bluetooth, OBEX, MAP, PBAP, ANCS state + unread/contact counts |
+| `blue_list_threads` | Default | List or filter conversations (`search`, `unread_only`, `limit`) |
+| `blue_read_messages` | Default | Read recent messages in a conversation (`target`, `limit`) |
+| `blue_search_messages` | Default | Full-text search across all stored message bodies (`query`, `limit`) |
+| `blue_list_contacts` | Default | List or search synced iPhone contacts (`search`, `limit`) |
+| `blue_draft_message` | Default | Pre-fill a draft in the open `blue` window for manual review (`target`, `message`) |
+| `blue_send_message` | `--allow-send` | Send an iMessage/SMS/RCS via the paired iPhone (`target`, `message`) |
+
+### Connecting a client
+
+**Claude Code:**
+```bash
+# Read-only + drafts (recommended default)
+claude mcp add blue -- blue mcp
+
+# Or with sending enabled
+claude mcp add blue -- blue mcp --allow-send
+```
+
+**Claude Desktop / Cursor / Antigravity / generic `mcp.json`:**
 ```json
 {
   "mcpServers": {
@@ -114,6 +138,9 @@ Example MCP client config:
   }
 }
 ```
+Change `"args": ["mcp"]` to `["mcp", "--allow-send"]` if you want agents to be able to call `blue_send_message`.
+
+> **Tip:** Keep the `blue` desktop window open so `blue mcp` and `blue send` reuse its active Bluetooth MAP session over `$XDG_RUNTIME_DIR/blue-ipc.sock` (`0600`) without triggering iOS "MAP busy" conflicts. If the window is closed, `blue` falls back to connecting to BlueZ MAP directly.
 
 ## Development
 

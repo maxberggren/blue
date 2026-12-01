@@ -9,6 +9,7 @@ Item {
     enabled: false
     visible: anim.running
 
+    property double startTimeMs: 0
     property real elapsedMs: 0
     property real durationMs: 1300
     property real cx: 0
@@ -101,6 +102,7 @@ Item {
 
         lumps = nextLumps
         wisps = nextWisps
+        startTimeMs = Date.now()
         elapsedMs = 0
         goneFired = false
         onGoneFn = onGone || null
@@ -112,7 +114,7 @@ Item {
         id: anim
         running: false
         onTriggered: {
-            root.elapsedMs += frameTime * 1000
+            root.elapsedMs = Math.max(0, Date.now() - root.startTimeMs)
             if (!root.goneFired && root.elapsedMs > 300) {
                 root.goneFired = true
                 if (root.onGoneFn) {

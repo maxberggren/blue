@@ -152,10 +152,57 @@ QHash<int, QByteArray> DeviceListModel::roleNames() const {
 }
 
 void DeviceListModel::setDevices(QVector<BluetoothDeviceInfo> devices, const QString &selectedAddress) {
-    beginResetModel();
-    m_devices = std::move(devices);
+    const bool selectionChanged = (m_selectedAddress != selectedAddress);
     m_selectedAddress = selectedAddress;
-    endResetModel();
+
+    // Remove rows whose address is no longer present.
+    QHash<QString, BluetoothDeviceInfo> incomingByAddr;
+    incomingByAddr.reserve(devices.size());
+    for (const auto &d : devices)
+        incomingByAddr.insert(d.address, d);
+
+    for (int i = m_devices.size() - 1; i >= 0; --i) {
+        if (!incomingByAddr.contains(m_devices[i].address)) {
+            beginRemoveRows(QModelIndex(), i, i);
+            m_devices.removeAt(i);
+            endRemoveRows();
+        }
+    }
+
+    // Update existing rows in place without disturbing ListView scroll position.
+    QHash<QString, int> existingIndex;
+    existingIndex.reserve(m_devices.size());
+    for (int i = 0; i < m_devices.size(); ++i) {
+        const QString &addr = m_devices[i].address;
+        existingIndex.insert(addr, i);
+        const BluetoothDeviceInfo &fresh = incomingByAddr.value(addr);
+        const BluetoothDeviceInfo &cur = m_devices[i];
+        const bool rowChanged = selectionChanged ||
+                                cur.name != fresh.name ||
+                                cur.paired != fresh.paired ||
+                                cur.trusted != fresh.trusted ||
+                                cur.connected != fresh.connected ||
+                                cur.isAppleLikely != fresh.isAppleLikely;
+        if (rowChanged) {
+            m_devices[i] = fresh;
+            const QModelIndex idx = index(i, 0);
+            emit dataChanged(idx, idx);
+        }
+    }
+
+    // Insert newly discovered devices in sorted order (Apple/paired at top, others appended).
+    for (int targetPos = 0; targetPos < devices.size(); ++targetPos) {
+        const BluetoothDeviceInfo &d = devices[targetPos];
+        if (existingIndex.contains(d.address))
+            continue;
+        const int insertAt = (d.isAppleLikely || d.paired || d.address == m_selectedAddress)
+                                 ? qMin(targetPos, m_devices.size())
+                                 : m_devices.size();
+        beginInsertRows(QModelIndex(), insertAt, insertAt);
+        m_devices.insert(insertAt, d);
+        endInsertRows();
+        existingIndex.insert(d.address, insertAt);
+    }
 }
 
 int ContactListModel::rowCount(const QModelIndex &parent) const {

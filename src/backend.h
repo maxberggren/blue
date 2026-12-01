@@ -46,6 +46,7 @@ class Backend : public QObject {
 
     Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY searchQueryChanged)
     Q_PROPERTY(QString contactSearchQuery READ contactSearchQuery WRITE setContactSearchQuery NOTIFY contactSearchQueryChanged)
+    Q_PROPERTY(QString deviceSearchQuery READ deviceSearchQuery WRITE setDeviceSearchQuery NOTIFY deviceSearchQueryChanged)
     Q_PROPERTY(int totalUnread READ totalUnread NOTIFY dataChanged)
     Q_PROPERTY(int contactCount READ contactCount NOTIFY dataChanged)
     Q_PROPERTY(bool notificationsEnabled READ notificationsEnabled WRITE setNotificationsEnabled NOTIFY settingsChanged)
@@ -100,6 +101,9 @@ public:
     QString contactSearchQuery() const { return m_contactSearchQuery; }
     void setContactSearchQuery(const QString &q);
 
+    QString deviceSearchQuery() const { return m_deviceSearchQuery; }
+    void setDeviceSearchQuery(const QString &q);
+
     int totalUnread() const { return m_store.totalUnreadCount(); }
     int contactCount() const { return m_store.contactCount(); }
 
@@ -140,6 +144,7 @@ signals:
     void activeThreadChanged();
     void searchQueryChanged();
     void contactSearchQueryChanged();
+    void deviceSearchQueryChanged();
     void dataChanged();
     void settingsChanged();
     void noticeChanged();
@@ -150,6 +155,7 @@ private:
     void reloadThreads();
     void reloadActiveMessages();
     void reloadContacts();
+    void reloadDevices();
     void setNotice(const QString &text, int clearAfterMs = 6000);
 
     void onIncomingMessage(const IncomingMessage &msg);
@@ -174,6 +180,7 @@ private:
     std::optional<StoredThread> m_activeThread;
     QString m_searchQuery;
     QString m_contactSearchQuery;
+    QString m_deviceSearchQuery;
     bool m_notificationsEnabled = true;
     bool m_windowFocused = true;
     QString m_noticeText;

@@ -38,7 +38,7 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
         emit activeThreadChanged();
     });
     connect(m_transport, &Transport::devicesChanged, this, [this] {
-        m_devicesModel.setDevices(m_transport->devices(), targetAddress());
+        reloadDevices();
     });
     connect(m_transport, &Transport::messageReceived, this, &Backend::onIncomingMessage);
     connect(m_transport, &Transport::messageReadExternally, this, &Backend::onMessageReadExternally);
@@ -135,8 +135,8 @@ void Backend::loadDemoData() {
     m_store.setThreadGroupRoster(grpKey, {QStringLiteral("+46705550142"), QStringLiteral("nora.chen@example.org")}, true);
 
     QVector<BluetoothDeviceInfo> demoDevices = {
-        {QStringLiteral("A4:83:E7:21:9C:04"), QStringLiteral("Alex's iPhone"), QStringLiteral("/org/bluez/hci0/dev_A4_83_E7_21_9C_04"), true, true, true, true},
-        {QStringLiteral("1C:1D:D3:85:69:84"), QStringLiteral("Magic Keyboard"), QStringLiteral("/org/bluez/hci0/dev_1C_1D_D3_85_69_84"), true, true, true, false},
+        {QStringLiteral("A4:83:E7:21:9C:04"), QStringLiteral("Alex's iPhone"), QStringLiteral("/org/bluez/hci0/dev_A4_83_E7_21_9C_04"), true, true, true, true, true},
+        {QStringLiteral("1C:1D:D3:85:69:84"), QStringLiteral("Magic Keyboard"), QStringLiteral("/org/bluez/hci0/dev_1C_1D_D3_85_69_84"), true, true, true, true, false},
     };
     m_devicesModel.setDevices(demoDevices, m_demoStatus.targetAddress);
 
@@ -221,6 +221,30 @@ void Backend::setContactSearchQuery(const QString &q) {
     m_contactSearchQuery = q;
     emit contactSearchQueryChanged();
     reloadContacts();
+}
+
+void Backend::setDeviceSearchQuery(const QString &q) {
+    if (m_deviceSearchQuery == q)
+        return;
+    m_deviceSearchQuery = q;
+    emit deviceSearchQueryChanged();
+    reloadDevices();
+}
+
+void Backend::reloadDevices() {
+    if (m_demoMode || !m_transport)
+        return;
+    const QString q = m_deviceSearchQuery.trimmed();
+    QVector<BluetoothDeviceInfo> all = m_transport->devices();
+    if (!q.isEmpty()) {
+        QVector<BluetoothDeviceInfo> filtered;
+        for (const auto &d : all) {
+            if (d.name.contains(q, Qt::CaseInsensitive) || d.address.contains(q, Qt::CaseInsensitive))
+                filtered.append(d);
+        }
+        all = std::move(filtered);
+    }
+    m_devicesModel.setDevices(std::move(all), targetAddress());
 }
 
 void Backend::setNotificationsEnabled(bool enabled) {
@@ -403,9 +427,10 @@ void Backend::chooseDevice(const QString &address, const QString &name) {
     m_store.setMeta(QStringLiteral("target_address"), cleanAddr);
     m_store.setMeta(QStringLiteral("target_name"), name.trimmed());
     if (m_transport) {
+        m_transport->setScanning(false);
         m_transport->connectDevice(cleanAddr);
         m_transport->setTargetDevice(cleanAddr, name.trimmed());
-        m_devicesModel.setDevices(m_transport->devices(), cleanAddr);
+        reloadDevices();
     }
     emit statusChanged();
 }

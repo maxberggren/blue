@@ -45,6 +45,14 @@ QString secureTempDir() {
     return dir.absolutePath();
 }
 
+bool isMacLikeAlias(const QString &alias, const QString &address) {
+    if (alias.isEmpty())
+        return true;
+    QString a = alias;
+    a.replace('-', ':');
+    return a.compare(address, Qt::CaseInsensitive) == 0;
+}
+
 bool looksLikeAppleDevice(const QVariantMap &props) {
     const QString name = props.value("Name").toString() + " " + props.value("Alias").toString();
     if (name.contains("iPhone", Qt::CaseInsensitive) || name.contains("iPad", Qt::CaseInsensitive))
@@ -64,6 +72,7 @@ BluezTransport::BluezTransport(QObject *parent)
     : Transport(parent) {
     qDBusRegisterMetaType<DBusInterfaceMap>();
     qDBusRegisterMetaType<DBusManagedObjectMap>();
+    qDBusRegisterMetaType<DBusMessageListMap>();
 
     m_obexWatcher.setConnection(QDBusConnection::sessionBus());
     m_obexWatcher.setWatchMode(QDBusServiceWatcher::WatchForOwnerChange);
@@ -110,6 +119,10 @@ BluezTransport::BluezTransport(QObject *parent)
         if (m_started && m_status.pbapConnected && !m_initialContactsSynced && !m_pbapPullInFlight)
             startPbapSelect();
     });
+
+    m_deviceListDebounce.setSingleShot(true);
+    m_deviceListDebounce.setInterval(250);
+    connect(&m_deviceListDebounce, &QTimer::timeout, this, &BluezTransport::rebuildDeviceList);
 }
 
 BluezTransport::~BluezTransport() {
@@ -277,11 +290,10 @@ void BluezTransport::parseManagedObjects(const DBusManagedObjectMap &objects) {
             BluetoothDeviceInfo info;
             info.objectPath = path;
             info.address = d.value("Address").toString().toUpper();
-            info.name = d.value("Alias").toString();
-            if (info.name.isEmpty())
-                info.name = d.value("Name").toString();
-            if (info.name.isEmpty())
-                info.name = info.address;
+            const QString rawName = d.value("Name").toString().trimmed();
+            const QString alias = d.value("Alias").toString().trimmed();
+            info.hasName = !rawName.isEmpty() || !isMacLikeAlias(alias, info.address);
+            info.name = !rawName.isEmpty() ? rawName : (!alias.isEmpty() ? alias : info.address);
             info.paired = d.value("Paired").toBool();
             info.trusted = d.value("Trusted").toBool();
             info.connected = d.value("Connected").toBool();
@@ -325,8 +337,22 @@ void BluezTransport::parseManagedObjects(const DBusManagedObjectMap &objects) {
         ensureProfiles();
 }
 
+void BluezTransport::scheduleDeviceListRebuild() {
+    if (!m_deviceListDebounce.isActive())
+        m_deviceListDebounce.start();
+}
+
 void BluezTransport::rebuildDeviceList() {
-    m_devices = m_deviceByPath.values().toVector();
+    m_deviceListDebounce.stop();
+    m_devices.clear();
+    m_devices.reserve(m_deviceByPath.size());
+    for (const BluetoothDeviceInfo &d : m_deviceByPath) {
+        // Hide unnamed, unpaired BLE beacons so the device list stays readable.
+        const bool isTarget = !m_status.targetAddress.isEmpty() && d.address == m_status.targetAddress;
+        if (!d.hasName && !d.paired && !d.connected && !isTarget)
+            continue;
+        m_devices.append(d);
+    }
     std::sort(m_devices.begin(), m_devices.end(), [this](const BluetoothDeviceInfo &a, const BluetoothDeviceInfo &b) {
         const bool aTarget = !m_status.targetAddress.isEmpty() && a.address == m_status.targetAddress;
         const bool bTarget = !m_status.targetAddress.isEmpty() && b.address == m_status.targetAddress;
@@ -334,7 +360,8 @@ void BluezTransport::rebuildDeviceList() {
         if (a.isAppleLikely != b.isAppleLikely) return a.isAppleLikely;
         if (a.paired != b.paired) return a.paired;
         if (a.connected != b.connected) return a.connected;
-        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+        const int cmp = a.name.compare(b.name, Qt::CaseInsensitive);
+        return cmp != 0 ? cmp < 0 : a.address < b.address;
     });
     emit devicesChanged();
 }
@@ -760,7 +787,7 @@ void BluezTransport::listInboxMessages() {
         m_backfillInFlight = false;
         if (busName != m_mapBusName)
             return;
-        QDBusPendingReply<QMap<QDBusObjectPath, QVariantMap>> reply = *watcher;
+        QDBusPendingReply<DBusMessageListMap> reply = *watcher;
         if (reply.isError())
             return;
         const auto entries = reply.value();
@@ -1127,16 +1154,18 @@ void BluezTransport::onBluezInterfacesAdded(const QDBusObjectPath &path, const D
         BluetoothDeviceInfo info;
         info.objectPath = path.path();
         info.address = d.value("Address").toString().toUpper();
-        info.name = d.value("Alias").toString();
-        if (info.name.isEmpty()) info.name = d.value("Name").toString();
-        if (info.name.isEmpty()) info.name = info.address;
+        const QString rawName = d.value("Name").toString().trimmed();
+        const QString alias = d.value("Alias").toString().trimmed();
+        info.hasName = !rawName.isEmpty() || !isMacLikeAlias(alias, info.address);
+        info.name = !rawName.isEmpty() ? rawName : (!alias.isEmpty() ? alias : info.address);
         info.paired = d.value("Paired").toBool();
         info.trusted = d.value("Trusted").toBool();
         info.connected = d.value("Connected").toBool();
         info.isAppleLikely = looksLikeAppleDevice(d);
         if (!info.address.isEmpty()) {
             m_deviceByPath.insert(path.path(), info);
-            rebuildDeviceList();
+            if (info.hasName || info.paired || info.connected || info.address == m_status.targetAddress)
+                scheduleDeviceListRebuild();
         }
     }
     if (interfaces.contains("org.bluez.GattCharacteristic1")) {
@@ -1153,8 +1182,9 @@ void BluezTransport::onBluezInterfacesAdded(const QDBusObjectPath &path, const D
 
 void BluezTransport::onBluezInterfacesRemoved(const QDBusObjectPath &path, const QStringList &interfaces) {
     if (interfaces.contains("org.bluez.Device1")) {
-        if (m_deviceByPath.remove(path.path()) > 0)
-            rebuildDeviceList();
+        const auto removed = m_deviceByPath.take(path.path());
+        if (!removed.address.isEmpty() && (removed.hasName || removed.paired || removed.connected || removed.address == m_status.targetAddress))
+            scheduleDeviceListRebuild();
     }
     if (interfaces.contains("org.bluez.GattCharacteristic1")) {
         const QString p = path.path();
@@ -1183,12 +1213,45 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
 
     if (interface == "org.bluez.Device1" && m_deviceByPath.contains(senderPath)) {
         auto &info = m_deviceByPath[senderPath];
-        if (changed.contains("Alias")) info.name = changed.value("Alias").toString();
-        if (changed.contains("Paired")) info.paired = changed.value("Paired").toBool();
-        if (changed.contains("Trusted")) info.trusted = changed.value("Trusted").toBool();
-        if (changed.contains("Connected")) info.connected = changed.value("Connected").toBool();
+        bool listRelevantChanged = false;
 
-        if (info.address == m_status.targetAddress) {
+        if (changed.contains("Name")) {
+            const QString n = changed.value("Name").toString().trimmed();
+            if (!n.isEmpty() && n != info.name) {
+                info.name = n;
+                info.hasName = true;
+                listRelevantChanged = true;
+            }
+        }
+        if (changed.contains("Alias")) {
+            const QString a = changed.value("Alias").toString().trimmed();
+            if (!isMacLikeAlias(a, info.address) && a != info.name) {
+                info.name = a;
+                info.hasName = true;
+                listRelevantChanged = true;
+            }
+        }
+        if (changed.contains("Paired")) {
+            const bool v = changed.value("Paired").toBool();
+            if (v != info.paired) { info.paired = v; listRelevantChanged = true; }
+        }
+        if (changed.contains("Trusted")) {
+            const bool v = changed.value("Trusted").toBool();
+            if (v != info.trusted) { info.trusted = v; listRelevantChanged = true; }
+        }
+        if (changed.contains("Connected")) {
+            const bool v = changed.value("Connected").toBool();
+            if (v != info.connected) { info.connected = v; listRelevantChanged = true; }
+        }
+        if (changed.contains("UUIDs") || changed.contains("Name") || changed.contains("Alias")) {
+            const bool apple = looksLikeAppleDevice(changed) || info.name.contains("iPhone", Qt::CaseInsensitive) || info.name.contains("iPad", Qt::CaseInsensitive);
+            if (apple && !info.isAppleLikely) {
+                info.isAppleLikely = true;
+                listRelevantChanged = true;
+            }
+        }
+
+        if (info.address == m_status.targetAddress && changed.contains("Connected")) {
             const bool wasConnected = m_status.classicConnected;
             m_status.classicConnected = info.connected;
             if (!info.connected && wasConnected) {
@@ -1200,7 +1263,9 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
             updateDiagnostic();
             emit statusChanged();
         }
-        rebuildDeviceList();
+        // Ignore high-frequency RSSI/ManufacturerData ticks so the device list never flickers.
+        if (listRelevantChanged)
+            scheduleDeviceListRebuild();
         return;
     }
 

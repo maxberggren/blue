@@ -16,6 +16,7 @@ namespace blue {
 
 using DBusInterfaceMap = QMap<QString, QVariantMap>;
 using DBusManagedObjectMap = QMap<QDBusObjectPath, DBusInterfaceMap>;
+using DBusMessageListMap = QMap<QDBusObjectPath, QVariantMap>;
 
 class BluezTransport : public Transport, protected QDBusContext {
     Q_OBJECT
@@ -76,6 +77,7 @@ private:
     void unregisterPairingAgent();
     void checkObexAvailability();
     void parseManagedObjects(const DBusManagedObjectMap &objects);
+    void scheduleDeviceListRebuild();
     void rebuildDeviceList();
     void ensureProfiles();
     void openMapSession();
@@ -145,6 +147,7 @@ private:
     QDBusServiceWatcher m_obexWatcher;
     QTimer m_reconnectTimer;
     QTimer m_mapContactGraceTimer;
+    QTimer m_deviceListDebounce;
 
     bool m_agentRegistered = false;
     bool m_hasPendingPairing = false;
@@ -155,3 +158,4 @@ private:
 
 Q_DECLARE_METATYPE(blue::DBusInterfaceMap)
 Q_DECLARE_METATYPE(blue::DBusManagedObjectMap)
+Q_DECLARE_METATYPE(blue::DBusMessageListMap)

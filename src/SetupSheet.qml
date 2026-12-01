@@ -221,6 +221,43 @@ Item {
                 }
             }
 
+            // Filter discovered Bluetooth devices
+            Item {
+                Layout.fillWidth: true
+                implicitHeight: 34
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Math.min(4, theme.radius)
+                    color: "#1c1c22"
+                    border.color: deviceFilter.activeFocus ? theme.accent : "#292933"
+                    border.width: 1
+                }
+
+                TextInput {
+                    id: deviceFilter
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: "#f5f5f7"
+                    selectionColor: theme.accent
+                    selectedTextColor: theme.accentForeground
+                    font.pixelSize: 13
+                    clip: true
+                    text: backend.deviceSearchQuery
+                    onTextChanged: backend.deviceSearchQuery = text
+
+                    Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: deviceFilter.text.length === 0
+                        text: qsTr("Filter devices (e.g. iPhone)…")
+                        color: "#72727e"
+                        font.pixelSize: 12
+                    }
+                }
+            }
+
             // Bluetooth devices list
             Rectangle {
                 Layout.fillWidth: true

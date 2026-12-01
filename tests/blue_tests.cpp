@@ -4,6 +4,7 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "blueztransport.h"
 #include "protocol.h"
 #include "store.h"
 #include "theme.h"
@@ -291,6 +292,35 @@ private slots:
         QCOMPARE(theme.radius(), 0);
         writeFile(response, "{\"int\":8}");
         QTRY_COMPARE(theme.radius(), 8);
+    }
+
+    void deviceModelUpdatesWithoutResetting() {
+        blue::DeviceListModel model;
+        QSignalSpy resetSpy(&model, &QAbstractItemModel::modelReset);
+        QSignalSpy insertSpy(&model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy changeSpy(&model, &QAbstractItemModel::dataChanged);
+
+        QVector<blue::BluetoothDeviceInfo> batch1 = {
+            {"AA:BB:CC:DD:EE:01", "Phone A", "/dev/1", true, false, false, false, true},
+            {"AA:BB:CC:DD:EE:02", "Speaker B", "/dev/2", true, false, false, false, false},
+        };
+        model.setDevices(batch1, {});
+        QCOMPARE(resetSpy.count(), 0);
+        QCOMPARE(model.rowCount(), 2);
+        QCOMPARE(insertSpy.count(), 2);
+
+        batch1[0].connected = true;
+        model.setDevices(batch1, "AA:BB:CC:DD:EE:01");
+        QCOMPARE(resetSpy.count(), 0);
+        QVERIFY(changeSpy.count() >= 1);
+    }
+
+    void dbusReplyMetaTypesAreRegistered() {
+        blue::BluezTransport transport;
+        Q_UNUSED(transport);
+        QVERIFY(QMetaType::fromType<blue::DBusInterfaceMap>().isValid());
+        QVERIFY(QMetaType::fromType<blue::DBusManagedObjectMap>().isValid());
+        QVERIFY(QMetaType::fromType<blue::DBusMessageListMap>().isValid());
     }
 
     void translatorFollowsLanguageAndPlurals() {

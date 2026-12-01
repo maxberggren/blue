@@ -13,6 +13,7 @@ struct BluetoothDeviceInfo {
     QString address;    // AA:BB:CC:DD:EE:FF
     QString name;
     QString objectPath;
+    bool hasName = false;
     bool paired = false;
     bool trusted = false;
     bool connected = false;

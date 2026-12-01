@@ -1728,11 +1728,21 @@ ApplicationWindow {
             }
         }
 
-        // Lazy-loaded overlays: zero startup RAM/Canvas overhead until opened
+        // Lazy-loaded overlays: zero startup RAM/Canvas overhead until opened,
+        // unloaded cleanly after their 160ms fade-out completes (no Loader binding loop).
         Loader {
             id: setupLoader
             anchors.fill: parent
-            active: win.setupVisible || (item !== null && item.opacity > 0.01)
+            property bool closing: false
+            active: win.setupVisible || closing
+            Timer { id: setupUnload; interval: 190; onTriggered: setupLoader.closing = false }
+            Connections {
+                target: win
+                function onSetupVisibleChanged() {
+                    if (win.setupVisible) { setupUnload.stop(); setupLoader.closing = false }
+                    else if (setupLoader.item) { setupLoader.closing = true; setupUnload.restart() }
+                }
+            }
             sourceComponent: SetupSheet {
                 open: win.setupVisible
                 onClosed: win.setupVisible = false
@@ -1742,7 +1752,16 @@ ApplicationWindow {
         Loader {
             id: newChatLoader
             anchors.fill: parent
-            active: win.newChatVisible || (item !== null && item.opacity > 0.01)
+            property bool closing: false
+            active: win.newChatVisible || closing
+            Timer { id: newChatUnload; interval: 190; onTriggered: newChatLoader.closing = false }
+            Connections {
+                target: win
+                function onNewChatVisibleChanged() {
+                    if (win.newChatVisible) { newChatUnload.stop(); newChatLoader.closing = false }
+                    else if (newChatLoader.item) { newChatLoader.closing = true; newChatUnload.restart() }
+                }
+            }
             sourceComponent: NewChatSheet {
                 open: win.newChatVisible
                 onClosed: win.newChatVisible = false
@@ -1778,7 +1797,16 @@ ApplicationWindow {
         Loader {
             id: helpLoader
             anchors.fill: parent
-            active: win.helpVisible || (item !== null && item.opacity > 0.01)
+            property bool closing: false
+            active: win.helpVisible || closing
+            Timer { id: helpUnload; interval: 190; onTriggered: helpLoader.closing = false }
+            Connections {
+                target: win
+                function onHelpVisibleChanged() {
+                    if (win.helpVisible) { helpUnload.stop(); helpLoader.closing = false }
+                    else if (helpLoader.item) { helpLoader.closing = true; helpUnload.restart() }
+                }
+            }
             sourceComponent: HelpOverlay {
                 open: win.helpVisible
                 onClosed: win.helpVisible = false

@@ -636,6 +636,23 @@ void BluezTransport::attemptClassicReconnect() {
         m_classicDialInFlight = false;
         QDBusPendingReply<> reply = *watcher;
         if (reply.isError()) {
+            const QString errName = reply.error().name();
+            const QString errMsg = reply.error().message();
+            const bool busy = errName.contains(QStringLiteral("InProgress"), Qt::CaseInsensitive) ||
+                              errMsg.contains(QStringLiteral("br-connection-busy"), Qt::CaseInsensitive) ||
+                              errMsg.contains(QStringLiteral("busy"), Qt::CaseInsensitive);
+            if (busy && !m_status.classicConnected) {
+                // BlueZ's BR/EDR state machine can wedge in InProgress after walking out of range;
+                // a clean Disconnect() resets it so the next Connect() succeeds immediately.
+                const QString path = devicePathForAddress(m_status.targetAddress);
+                if (!path.isEmpty()) {
+                    QDBusMessage disc = QDBusMessage::createMethodCall(kBluezService, path, "org.bluez.Device1", "Disconnect");
+                    QDBusConnection::systemBus().asyncCall(disc);
+                }
+                m_nextClassicDialMs = QDateTime::currentMSecsSinceEpoch() + 2500;
+                m_classicBackoffMs = 5000;
+                return;
+            }
             // Exponential backoff (5s -> 10s -> 20s -> 40s -> 60s) avoids flapping while away.
             m_nextClassicDialMs = QDateTime::currentMSecsSinceEpoch() + m_classicBackoffMs;
             m_classicBackoffMs = qMin(m_classicBackoffMs * 2, 60000);
@@ -1516,6 +1533,9 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
                 m_leDialAttempted = false;
                 m_classicBackoffMs = 5000;
                 m_nextClassicDialMs = QDateTime::currentMSecsSinceEpoch() + 5000;
+                m_reconnectTimer.setInterval(5000);
+                if (m_started && !m_status.targetAddress.isEmpty() && !m_reconnectTimer.isActive())
+                    m_reconnectTimer.start();
             } else if (info.connected && !wasConnected) {
                 m_leDialAttempted = false;
                 m_classicBackoffMs = 5000;

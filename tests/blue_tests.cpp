@@ -224,6 +224,10 @@ private slots:
         QVERIFY(store.recordIncomingMessage(k1, t1, false, {"+46705550142"},
                                             "+46705550142", "Maja Lind", "Hi!", 100500, false, "h1", &inserted));
         QVERIFY(!inserted);
+        const auto hits = store.searchMessages("Hi!", 10);
+        QCOMPARE(hits.size(), 1);
+        QCOMPARE(hits.first().threadKey, k1);
+        QCOMPARE(hits.first().threadTitle, QString("Maja Lind"));
         QCOMPARE(store.listMessages(k1).size(), 1);
 
         // Re-syncing contacts must keep the exact same canonical thread key and

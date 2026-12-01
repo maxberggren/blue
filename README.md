@@ -80,13 +80,21 @@ cd blue
 ## CLI
 
 ```bash
-blue [open] [--demo]       # open the messaging window (or demo mode)
-blue status [--json]       # print Bluetooth, OBEX, MAP, PBAP, and ANCS status
-blue threads [--json]      # list locally stored conversations
-blue contacts [--json]     # list synced iPhone contacts
-blue screenshot <out.png>  # render the window offscreen with demo data
-blue skill install         # install the agent skill to ~/.agents/skills/blue/
+blue [open] [--demo]                                # open the messaging window (or demo mode)
+blue status [--json]                                # Bluetooth, OBEX, MAP, PBAP, ANCS & unread count
+blue threads [--json] [--search Q] [--unread]       # list conversations
+blue messages <target> [--json] [--limit N]         # show recent messages in a conversation
+blue send <target> <message...> [--stdin] [--json]  # send a message via your paired iPhone
+blue read <target>                                  # mark a conversation as read
+blue search <query> [--json] [--limit N]            # search across all stored message bodies
+blue contacts [--json] [--search Q] [--limit N]     # list or search synced iPhone contacts
+blue sync [--contacts] [--inbox] [--json]           # sync inbox and/or contacts over Bluetooth
+blue watch [--json]                                 # stream incoming messages live (NDJSON with --json)
+blue screenshot <out.png>                           # render the window offscreen with demo data
+blue skill install                                  # install the agent skill to ~/.agents/skills/blue/
 ```
+
+`<target>` can be a thread key (`addr:+46...`), a phone number or Apple ID email, or a contact/conversation name (case-insensitive substring match; refuses to guess if ambiguous).
 
 ## Development
 

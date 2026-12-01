@@ -1014,6 +1014,43 @@ QVector<StoredMessage> Store::listMessages(const QString &threadKey, int limit) 
     return out;
 }
 
+QVector<SearchMatch> Store::searchMessages(const QString &query, int limit) const {
+    QVector<SearchMatch> out;
+    const QString q = query.trimmed();
+    if (!m_db || q.isEmpty())
+        return out;
+    sqlite3_stmt *stmt = nullptr;
+    const char *sql =
+        "SELECT m.id, m.thread_key, COALESCE(t.title, m.thread_key), m.direction, "
+        "       m.sender_address, m.sender_name, m.body, m.timestamp_ms, m.read, m.status, m.map_handle "
+        "FROM messages m "
+        "LEFT JOIN threads t ON t.thread_key = m.thread_key "
+        "WHERE m.body LIKE ?1 "
+        "ORDER BY m.timestamp_ms DESC, m.id DESC LIMIT ?2";
+    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK)
+        return out;
+    bindText(stmt, 1, "%" + q + "%");
+    sqlite3_bind_int(stmt, 2, qBound(1, limit, 500));
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        SearchMatch hit;
+        hit.message.id = sqlite3_column_int64(stmt, 0);
+        hit.threadKey = colText(stmt, 1);
+        hit.message.threadKey = hit.threadKey;
+        hit.threadTitle = colText(stmt, 2);
+        hit.message.direction = colText(stmt, 3);
+        hit.message.senderAddress = colText(stmt, 4);
+        hit.message.senderName = colText(stmt, 5);
+        hit.message.body = colText(stmt, 6);
+        hit.message.timestampMs = sqlite3_column_int64(stmt, 7);
+        hit.message.read = sqlite3_column_int(stmt, 8) != 0;
+        hit.message.status = colText(stmt, 9);
+        hit.message.mapHandle = colText(stmt, 10);
+        out.append(hit);
+    }
+    sqlite3_finalize(stmt);
+    return out;
+}
+
 int Store::totalUnreadCount() const {
     if (!m_db)
         return 0;

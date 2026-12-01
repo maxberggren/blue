@@ -45,6 +45,12 @@ struct StoredMessage {
     QString mapHandle;
 };
 
+struct SearchMatch {
+    QString threadKey;
+    QString threadTitle;
+    StoredMessage message;
+};
+
 class Store {
 public:
     Store() = default;
@@ -105,6 +111,7 @@ public:
     QVector<StoredThread> listThreads(const QString &filter = {}) const;
     std::optional<StoredThread> getThread(const QString &threadKey) const;
     QVector<StoredMessage> listMessages(const QString &threadKey, int limit = 400) const;
+    QVector<SearchMatch> searchMessages(const QString &query, int limit = 50) const;
     int totalUnreadCount() const;
 
 private:

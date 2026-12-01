@@ -2,32 +2,60 @@
 
 ![Blue messaging window on Omarchy](docs/screenshot.png)
 
-**blue** brings iMessage, SMS, and RCS from your paired iPhone straight to your Omarchy desktop over Bluetooth—no Mac server, no Apple ID login, and no cloud relay required.
+**blue** brings iMessage, SMS, and RCS from your paired iPhone straight to your Linux / Omarchy desktop over Bluetooth—no Mac server, no Apple ID login, and no cloud relay required.
 
-## How it works
+## Features
 
-`blue` speaks standard Bluetooth profiles directly to BlueZ on Linux:
+- **Real-time iMessage, SMS, and RCS** via BlueZ **MAP** (`org.bluez.obex.MessageAccess1`) with inbox backfill on reconnect, read-status sync, and MAP 1.4 `bMessage` sending.
+- **Contact sync & unification** via **PBAP** (`org.bluez.obex.PhonebookAccess1`, `vcard30`), merging phone numbers and Apple ID emails for the same contact into one conversation.
+- **Group chat names & participants** via BLE **ANCS** (`com.apple.MobileSMS` notifications).
+- **Native Qt 6 Quick / C++20 desktop UI**: live Omarchy theme & Hyprland rounding, collapsible & resizable sidebar, `Ctrl++`/`Ctrl+-` UI zoom, deterministic frozen-smoke avatars with custom circular photo cropping & randomization, and 0 Hz idle CPU.
+- **Local encrypted-permission history**: stored in `~/.local/share/blue/blue.db` (`0600`, SQLite WAL).
 
-- **MAP (`org.bluez.obex.MessageAccess1`)**: receives incoming iMessage, SMS, and RCS notifications in real time, backfills missed inbox messages on reconnect, marks messages read on the phone, and sends replies via MAP 1.4 `bMessage` payloads (including Apple ID emails and confirmed group rosters).
-- **PBAP (`org.bluez.obex.PhonebookAccess1`)**: syncs your iPhone contacts (`vcard30`, skipping `0.vcf`) so phone numbers and Apple ID emails for the same contact unify cleanly into one conversation.
-- **ANCS (BLE GATT)**: listens to `com.apple.MobileSMS` notifications to recover group chat names and unnamed group participants.
-- **Local history**: stored locally in `~/.local/share/blue/blue.db` (`0600` permissions, SQLite WAL).
+> **Note:** Bluetooth MAP only exposes messages received while connected and recent inbox listings; iOS does not expose full iCloud Messages history archives, media attachments, tapbacks, or typing indicators over Bluetooth.
 
-> **Note:** Bluetooth MAP only exposes messages seen while connected and recent inbox listings; iOS does not expose full iCloud Messages history archives, media attachments, tapbacks, or typing indicators over Bluetooth.
+## Install on Arch Linux
 
-## Setup
+### Option 1: Prebuilt package from GitHub Releases (recommended)
 
-1. Ensure `bluez-obex` is installed and running:
-   ```bash
-   omarchy-pkg-add bluez-obex
-   systemctl --user enable --now obex.service
-   ```
-2. Build and install `blue`:
-   ```bash
-   ./bin/install
-   ```
-3. Launch `blue` (or press `Super + Space` → **Blue**), press `S` (or `Ctrl+S`), click **Scan**, and choose your iPhone.
-4. On your iPhone open **Settings → Bluetooth → (i)** next to this computer and turn on **Show Notifications** and **Sync Contacts**.
+Every tagged release builds Arch packages (`.pkg.tar.zst`) and standalone binaries for both **`x86_64`** and **`aarch64`** via GitHub Actions.
+
+```bash
+# 1. Install runtime dependencies (and enable Bluetooth + OBEX)
+sudo pacman -S --needed qt6-base qt6-declarative qt6-svg qt6-wayland bluez bluez-obex sqlite
+systemctl --user enable --now obex.service
+
+# 2. Download and install the latest Arch package for your architecture
+ARCH=$(uname -m)
+URL=$(curl -fsSL https://api.github.com/repos/maxberggren/blue/releases/latest \
+  | grep -oE "https://[^\"]+blue-[^\"]+${ARCH}\.pkg\.tar\.zst" | head -n1)
+curl -fL "$URL" -o /tmp/blue.pkg.tar.zst
+sudo pacman -U /tmp/blue.pkg.tar.zst
+```
+
+If you only want the standalone binary (no `.desktop` entry/icon):
+
+```bash
+ARCH=$(uname -m)
+curl -fL "https://github.com/maxberggren/blue/releases/latest/download/blue-linux-${ARCH}" \
+  -o ~/.local/bin/blue
+chmod +x ~/.local/bin/blue
+```
+
+### Option 2: Build from source
+
+```bash
+git clone https://github.com/maxberggren/blue.git
+cd blue
+./bin/setup-bluetooth   # configures /etc/bluetooth/main.conf (Class + Experimental) and obex.service
+./bin/install           # builds and installs the Arch package via makepkg -fsi
+```
+
+## Pairing your iPhone
+
+1. Make sure BlueZ is configured for MAP/ANCS (`./bin/setup-bluetooth` sets `Class = 0x240408` and `Experimental = true` in `/etc/bluetooth/main.conf` and enables `obex.service`).
+2. Launch `blue` (or press `Super + Space` → **Blue**), press `S` (or `Ctrl+S`), click **Scan**, and connect your iPhone.
+3. On your iPhone open **Settings → Bluetooth → (i)** next to this computer and enable **Show Notifications** and **Sync Contacts**.
 
 ## Keyboard shortcuts
 
@@ -35,10 +63,13 @@
 |---|---|
 | `Enter` | Send message |
 | `Shift+Enter` | Insert new line |
+| `I` | Focus message input |
 | `Ctrl+N` / `N` | New conversation |
 | `Ctrl+K` / `/` | Search conversations |
 | `Ctrl+Up` / `K` | Previous conversation |
 | `Ctrl+Down` / `J` | Next conversation |
+| `Ctrl+B` | Toggle compact avatar sidebar |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom UI in, out, or reset |
 | `Ctrl+S` / `S` | iPhone & Bluetooth setup |
 | `Ctrl+R` | Sync inbox & contacts |
 | `Ctrl+Shift+P` | Pin or unpin conversation |
@@ -64,3 +95,7 @@ blue skill install         # install the agent skill to ~/.agents/skills/blue/
 ./bin/test     # run the offscreen Qt Test suite
 ./bin/install  # build and install the Arch package via makepkg -fsi
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

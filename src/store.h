@@ -109,6 +109,8 @@ public:
 
 private:
     bool exec(const char *sql, QString *errorOut = nullptr);
+    void mergeDuplicateDirectThreads();
+    QString canonicalKeyForContact(const StoredContact &contact) const;
     void refreshThreadStats(const QString &threadKey);
     static QString makeDedupeKey(const QString &senderNormalized, qint64 timestampMs, const QString &body);
 

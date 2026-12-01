@@ -220,6 +220,16 @@ private slots:
                                             "+46705550142", "Maja Lind", "Hi!", 100500, false, "h1", &inserted));
         QVERIFY(!inserted);
         QCOMPARE(store.listMessages(k1).size(), 1);
+
+        // Re-syncing contacts must keep the exact same canonical thread key and
+        // merge any pre-sync email/phone threads without duplicating them.
+        QVERIFY(store.recordIncomingMessage("addr:maja@example.com", "Maja Lind", false, {"maja@example.com"},
+                                            "maja@example.com", "Maja Lind", "Second", 105000, false, "h2", &inserted));
+        QVERIFY(inserted);
+        QVERIFY(store.replaceContacts(contacts));
+        QCOMPARE(store.listThreads().size(), 1);
+        QCOMPARE(store.listMessages(k1).size(), 2);
+        QCOMPARE(store.resolveDirectThreadKey("+46705550142"), k1);
     }
 
     void backendSendAndGroupConfirmationFlow() {

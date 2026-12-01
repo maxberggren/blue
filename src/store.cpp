@@ -127,6 +127,7 @@ bool Store::open(const QString &dbPath, QString *errorOut) {
         close();
         return false;
     }
+    mergeDuplicateDirectThreads();
     return true;
 }
 
@@ -223,22 +224,143 @@ bool Store::replaceContacts(const QVector<ContactRecord> &contacts) {
         return false;
     }
 
-    // Update display titles on existing direct threads when contacts refresh.
-    const auto threads = listThreads();
-    for (const StoredThread &t : threads) {
-        if (t.isGroup || t.replyAddresses.isEmpty())
+    // Reconcile and merge any pre-sync addr: or stale contact: direct threads
+    // into each contact's deterministic canonical thread key.
+    mergeDuplicateDirectThreads();
+    return true;
+}
+
+QString Store::canonicalKeyForContact(const StoredContact &contact) const {
+    QStringList phones;
+    QStringList emails;
+    for (const ContactEndpoint &ep : contact.endpoints) {
+        if (ep.normalized.isEmpty())
             continue;
-        if (const auto c = findUniqueContactForAddress(t.replyAddresses.first())) {
-            sqlite3_stmt *upd = nullptr;
-            if (sqlite3_prepare_v2(m_db, "UPDATE threads SET title = ?1 WHERE thread_key = ?2", -1, &upd, nullptr) == SQLITE_OK) {
-                bindText(upd, 1, c->displayName);
-                bindText(upd, 2, t.threadKey);
-                sqlite3_step(upd);
-                sqlite3_finalize(upd);
+        if (ep.kind == "phone")
+            phones.append(ep.normalized);
+        else
+            emails.append(ep.normalized);
+    }
+    phones.sort();
+    emails.sort();
+    if (!phones.isEmpty())
+        return QStringLiteral("addr:") + phones.first();
+    if (!emails.isEmpty())
+        return QStringLiteral("addr:") + emails.first();
+    return QStringLiteral("contact:%1").arg(contact.id);
+}
+
+void Store::mergeDuplicateDirectThreads() {
+    if (!m_db)
+        return;
+
+    const auto allThreads = listThreads();
+    struct GroupBucket {
+        QString canonicalKey;
+        QString bestTitle;
+        QStringList bestReplyAddresses;
+        qint64 bestReplyMs = -1;
+        bool anyPinned = false;
+        QVector<StoredThread> members;
+    };
+
+    QHash<QString, GroupBucket> buckets;
+    for (const StoredThread &t : allThreads) {
+        if (t.isGroup)
+            continue;
+
+        QString seedAddr;
+        if (!t.replyAddresses.isEmpty())
+            seedAddr = normalizeAddress(t.replyAddresses.first());
+        else if (t.threadKey.startsWith("addr:"))
+            seedAddr = normalizeAddress(t.threadKey.mid(5));
+
+        QString canonical = t.threadKey;
+        QString title = t.title;
+        if (!seedAddr.isEmpty()) {
+            if (const auto c = findUniqueContactForAddress(seedAddr)) {
+                canonical = canonicalKeyForContact(*c);
+                title = c->displayName;
+            } else {
+                canonical = QStringLiteral("addr:") + seedAddr;
             }
         }
+
+        auto &b = buckets[canonical];
+        b.canonicalKey = canonical;
+        if (b.bestTitle.isEmpty() || title != seedAddr)
+            b.bestTitle = title;
+        if (t.pinned)
+            b.anyPinned = true;
+        if (!t.replyAddresses.isEmpty() && t.lastMessageMs >= b.bestReplyMs) {
+            b.bestReplyMs = t.lastMessageMs;
+            b.bestReplyAddresses = t.replyAddresses;
+        }
+        b.members.append(t);
     }
-    return true;
+
+    for (auto it = buckets.begin(); it != buckets.end(); ++it) {
+        const GroupBucket &b = it.value();
+        const bool needsWork = b.members.size() > 1 ||
+                               b.members.first().threadKey != b.canonicalKey ||
+                               b.members.first().title != b.bestTitle;
+        if (!needsWork)
+            continue;
+
+        if (!exec("BEGIN IMMEDIATE;"))
+            continue;
+
+        // Ensure canonical thread row exists with the latest title, reply route, and pin state.
+        sqlite3_stmt *ensureStmt = nullptr;
+        if (sqlite3_prepare_v2(m_db,
+                               "INSERT OR IGNORE INTO threads(thread_key, title, is_group, reply_addresses, group_confirmed, pinned, last_message_ms) "
+                               "VALUES (?1, ?2, 0, ?3, 1, ?4, ?5)",
+                               -1, &ensureStmt, nullptr) == SQLITE_OK) {
+            bindText(ensureStmt, 1, b.canonicalKey);
+            bindText(ensureStmt, 2, b.bestTitle);
+            bindText(ensureStmt, 3, serializeList(b.bestReplyAddresses));
+            sqlite3_bind_int(ensureStmt, 4, b.anyPinned ? 1 : 0);
+            sqlite3_bind_int64(ensureStmt, 5, qMax<qint64>(0, b.bestReplyMs));
+            sqlite3_step(ensureStmt);
+            sqlite3_finalize(ensureStmt);
+        }
+
+        sqlite3_stmt *updMeta = nullptr;
+        if (sqlite3_prepare_v2(m_db,
+                               "UPDATE threads SET title = ?1, reply_addresses = ?2, pinned = ?3 WHERE thread_key = ?4",
+                               -1, &updMeta, nullptr) == SQLITE_OK) {
+            bindText(updMeta, 1, b.bestTitle);
+            bindText(updMeta, 2, serializeList(b.bestReplyAddresses));
+            sqlite3_bind_int(updMeta, 3, b.anyPinned ? 1 : 0);
+            bindText(updMeta, 4, b.canonicalKey);
+            sqlite3_step(updMeta);
+            sqlite3_finalize(updMeta);
+        }
+
+        for (const StoredThread &m : b.members) {
+            if (m.threadKey == b.canonicalKey)
+                continue;
+            sqlite3_stmt *moveMsg = nullptr;
+            if (sqlite3_prepare_v2(m_db,
+                                   "UPDATE OR IGNORE messages SET thread_key = ?1 WHERE thread_key = ?2",
+                                   -1, &moveMsg, nullptr) == SQLITE_OK) {
+                bindText(moveMsg, 1, b.canonicalKey);
+                bindText(moveMsg, 2, m.threadKey);
+                sqlite3_step(moveMsg);
+                sqlite3_finalize(moveMsg);
+            }
+            sqlite3_stmt *delThread = nullptr;
+            if (sqlite3_prepare_v2(m_db, "DELETE FROM threads WHERE thread_key = ?1", -1, &delThread, nullptr) == SQLITE_OK) {
+                bindText(delThread, 1, m.threadKey);
+                sqlite3_step(delThread);
+                sqlite3_finalize(delThread);
+            }
+        }
+
+        refreshThreadStats(b.canonicalKey);
+        if (!exec("COMMIT;"))
+            exec("ROLLBACK;");
+    }
 }
 
 QVector<StoredContact> Store::listContacts(const QString &query) const {
@@ -391,7 +513,7 @@ QString Store::resolveDirectThreadKey(const QString &address, QString *displayTi
     if (const auto contact = findUniqueContactForAddress(norm)) {
         if (displayTitleOut)
             *displayTitleOut = contact->displayName;
-        return QStringLiteral("contact:%1").arg(contact->id);
+        return canonicalKeyForContact(*contact);
     }
     if (displayTitleOut)
         *displayTitleOut = address.trimmed().isEmpty() ? norm : address.trimmed();

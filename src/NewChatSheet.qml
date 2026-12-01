@@ -5,20 +5,39 @@ import QtQuick.Layouts
 
 Item {
     id: sheet
+    property bool open: false
     signal closed()
     signal conversationOpened()
 
-    onVisibleChanged: {
-        if (visible) {
+    opacity: open ? 1.0 : 0.0
+    visible: opacity > 0.01
+    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+    onOpenChanged: {
+        if (open) {
             recipientInput.text = ""
             backend.contactSearchQuery = ""
-            recipientInput.forceActiveFocus()
+            contactList.currentIndex = 0
+            recipientInput.forceInputFocus()
         }
+    }
+
+    function activateSelectedOrInput() {
+        if (recipientInput.text.indexOf(",") < 0 && contactList.count > 0 && contactList.currentIndex >= 0 &&
+            contactList.currentItem) {
+            const item = contactList.currentItem
+            if (backend.startConversation(item.normalized, item.displayName).length > 0) {
+                sheet.conversationOpened()
+                return
+            }
+        }
+        if (backend.startConversation(recipientInput.text).length > 0)
+            sheet.conversationOpened()
     }
 
     Rectangle {
         anchors.fill: parent
-        color: "#b8000000"
+        color: theme.isLight ? "#66000000" : "#b0000000"
 
         MouseArea {
             anchors.fill: parent
@@ -29,11 +48,14 @@ Item {
     Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - 48, 480)
-        height: Math.min(parent.height - 48, 460)
+        height: Math.min(parent.height - 48, 470)
         radius: theme.radius
-        color: "#15151a"
-        border.color: "#2b2b36"
+        color: theme.elevated
+        border.color: theme.border
         border.width: 1
+        scale: sheet.open ? 1.0 : 0.96
+
+        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
         MouseArea { anchors.fill: parent }
 
@@ -48,13 +70,13 @@ Item {
                 Label {
                     Layout.fillWidth: true
                     text: qsTr("New Conversation")
-                    font.pixelSize: 18
+                    font.pixelSize: 17
                     font.weight: Font.DemiBold
-                    color: "#f5f5f7"
+                    color: theme.textPrimary
                 }
 
-                ToolButton {
-                    text: "×"
+                IconButton {
+                    iconName: "close"
                     onClicked: sheet.closed()
                 }
             }
@@ -63,26 +85,31 @@ Item {
                 Layout.fillWidth: true
                 spacing: 8
 
-                TextField {
+                FilterInput {
                     id: recipientInput
                     Layout.fillWidth: true
                     placeholderText: qsTr("Phone, Apple ID, or comma-separated group")
-                    Material.roundedScale: Math.min(4, theme.radius)
                     onTextChanged: {
                         const parts = text.split(",")
                         backend.contactSearchQuery = parts[parts.length - 1].trim()
+                        contactList.currentIndex = 0
                     }
-                    onAccepted: {
-                        if (backend.startConversation(recipientInput.text).length > 0)
-                            sheet.conversationOpened()
+                    onAccepted: sheet.activateSelectedOrInput()
+                    onDownPressed: {
+                        if (contactList.count > 0)
+                            contactList.currentIndex = Math.min(contactList.count - 1, contactList.currentIndex + 1)
+                    }
+                    onUpPressed: {
+                        if (contactList.count > 0)
+                            contactList.currentIndex = Math.max(0, contactList.currentIndex - 1)
                     }
                 }
 
-                Button {
+                ActionButton {
                     text: qsTr("Start")
-                    highlighted: true
+                    primary: true
+                    buttonHeight: 36
                     enabled: recipientInput.text.trim().length > 0
-                    Material.roundedScale: Math.min(4, theme.radius)
                     onClicked: {
                         if (backend.startConversation(recipientInput.text).length > 0)
                             sheet.conversationOpened()
@@ -93,9 +120,10 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: Math.min(4, theme.radius)
-                color: "#101014"
-                border.color: "#252530"
+                radius: theme.smallRadius
+                color: theme.sidebar
+                border.color: theme.borderSubtle
+                border.width: 1
 
                 ListView {
                     id: contactList
@@ -104,18 +132,24 @@ Item {
                     clip: true
                     model: backend.contacts
                     spacing: 3
+                    highlightFollowsCurrentItem: true
+                    ScrollBar.vertical: ThinScrollBar {}
 
                     delegate: Rectangle {
+                        required property int index
                         required property string displayName
                         required property string address
                         required property string normalized
                         required property string label
                         required property string initials
 
+                        readonly property bool highlighted: ListView.isCurrentItem || cMouse.containsMouse
                         width: contactList.width
                         height: 50
-                        radius: Math.min(4, theme.radius)
-                        color: cMouse.containsMouse ? "#1e1e28" : "#15151b"
+                        radius: theme.smallRadius
+                        color: highlighted ? theme.selection : theme.surface
+
+                        Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutCubic } }
 
                         RowLayout {
                             anchors.fill: parent
@@ -127,13 +161,14 @@ Item {
                                 width: 32
                                 height: 32
                                 radius: 16
-                                color: "#262632"
+                                color: ListView.isCurrentItem ? theme.accent : theme.elevated
+
                                 Label {
                                     anchors.centerIn: parent
                                     text: initials
-                                    font.pixelSize: 12
+                                    font.pixelSize: 11
                                     font.weight: Font.DemiBold
-                                    color: "#d6d6e0"
+                                    color: ListView.isCurrentItem ? theme.accentForeground : theme.textPrimary
                                 }
                             }
 
@@ -142,18 +177,20 @@ Item {
                                 spacing: 1
 
                                 Label {
+                                    Layout.fillWidth: true
                                     text: displayName
                                     elide: Text.ElideRight
                                     font.pixelSize: 13
                                     font.weight: Font.Medium
-                                    color: "#f5f5f7"
+                                    color: theme.textPrimary
                                 }
 
                                 Label {
+                                    Layout.fillWidth: true
                                     text: label.length > 0 ? qsTr("%1 · %2").arg(address).arg(label) : address
                                     elide: Text.ElideRight
                                     font.pixelSize: 11
-                                    color: "#888896"
+                                    color: theme.textSecondary
                                 }
                             }
                         }
@@ -162,12 +199,14 @@ Item {
                             id: cMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onEntered: contactList.currentIndex = index
                             onClicked: {
                                 if (recipientInput.text.indexOf(",") >= 0) {
                                     const parts = recipientInput.text.split(",")
                                     parts[parts.length - 1] = " " + normalized
                                     recipientInput.text = parts.join(",").replace(/^\s+/, "") + ", "
-                                    recipientInput.forceActiveFocus()
+                                    recipientInput.forceInputFocus()
                                 } else if (backend.startConversation(normalized, displayName).length > 0) {
                                     sheet.conversationOpened()
                                 }
@@ -182,7 +221,7 @@ Item {
                         wrapMode: Text.WordWrap
                         visible: contactList.count === 0
                         text: qsTr("No synced contacts match. Enter a phone number or Apple ID email above and press Enter.")
-                        color: "#7f7f8c"
+                        color: theme.textMuted
                         font.pixelSize: 12
                     }
                 }

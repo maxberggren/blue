@@ -1,15 +1,19 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 Item {
     id: overlay
+    property bool open: false
     signal closed()
+
+    opacity: open ? 1.0 : 0.0
+    visible: opacity > 0.01
+    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
     Rectangle {
         anchors.fill: parent
-        color: "#b8000000"
+        color: theme.isLight ? "#66000000" : "#b0000000"
 
         MouseArea {
             anchors.fill: parent
@@ -22,9 +26,12 @@ Item {
         width: Math.min(parent.width - 48, 460)
         implicitHeight: col.implicitHeight + 40
         radius: theme.radius
-        color: "#15151a"
-        border.color: "#2b2b36"
+        color: theme.elevated
+        border.color: theme.border
         border.width: 1
+        scale: overlay.open ? 1.0 : 0.96
+
+        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
         MouseArea { anchors.fill: parent }
 
@@ -32,7 +39,7 @@ Item {
             id: col
             anchors.fill: parent
             anchors.margins: 20
-            spacing: 10
+            spacing: 14
 
             RowLayout {
                 Layout.fillWidth: true
@@ -42,57 +49,93 @@ Item {
                     text: qsTr("Keyboard Shortcuts")
                     font.pixelSize: 17
                     font.weight: Font.DemiBold
-                    color: "#f5f5f7"
+                    color: theme.textPrimary
                 }
 
-                ToolButton {
-                    text: "×"
+                IconButton {
+                    iconName: "close"
                     onClicked: overlay.closed()
                 }
             }
 
             Repeater {
                 model: [
-                    { key: "Enter", desc: qsTr("Send message") },
-                    { key: "Shift+Enter", desc: qsTr("Insert new line") },
-                    { key: "Ctrl+N / N", desc: qsTr("New conversation") },
-                    { key: "Ctrl+K / /", desc: qsTr("Search conversations") },
-                    { key: "Ctrl+Up / K", desc: qsTr("Previous conversation") },
-                    { key: "Ctrl+Down / J", desc: qsTr("Next conversation") },
-                    { key: "Ctrl+S / S", desc: qsTr("iPhone & Bluetooth setup") },
-                    { key: "Ctrl+R", desc: qsTr("Sync inbox & contacts") },
-                    { key: "Ctrl+Shift+P", desc: qsTr("Pin or unpin conversation") },
-                    { key: "? / F1", desc: qsTr("Show shortcuts") },
-                    { key: "Esc", desc: qsTr("Close overlay") },
-                    { key: "Ctrl+Q / Q", desc: qsTr("Quit") }
+                    {
+                        heading: qsTr("Messaging"),
+                        items: [
+                            { key: "Enter", desc: qsTr("Send message") },
+                            { key: "Shift+Enter", desc: qsTr("Insert new line") },
+                            { key: "I", desc: qsTr("Focus message input") },
+                            { key: "Ctrl+N / N", desc: qsTr("New conversation") },
+                            { key: "Ctrl+Shift+P", desc: qsTr("Pin or unpin conversation") }
+                        ]
+                    },
+                    {
+                        heading: qsTr("Navigation"),
+                        items: [
+                            { key: "Ctrl+K / /", desc: qsTr("Search conversations") },
+                            { key: "Ctrl+Up / K", desc: qsTr("Previous conversation") },
+                            { key: "Ctrl+Down / J", desc: qsTr("Next conversation") },
+                            { key: "Esc", desc: qsTr("Close overlay") }
+                        ]
+                    },
+                    {
+                        heading: qsTr("App"),
+                        items: [
+                            { key: "Ctrl+S / S", desc: qsTr("iPhone & Bluetooth setup") },
+                            { key: "Ctrl+R", desc: qsTr("Sync inbox & contacts") },
+                            { key: "? / F1", desc: qsTr("Show shortcuts") },
+                            { key: "Ctrl+Q / Q", desc: qsTr("Quit") }
+                        ]
+                    }
                 ]
 
-                delegate: RowLayout {
+                delegate: ColumnLayout {
                     required property var modelData
                     Layout.fillWidth: true
-                    spacing: 12
-
-                    Rectangle {
-                        implicitWidth: 112
-                        implicitHeight: 24
-                        radius: Math.min(4, theme.radius)
-                        color: "#1f1f28"
-                        border.color: "#323240"
-
-                        Label {
-                            anchors.centerIn: parent
-                            text: modelData.key
-                            font.pixelSize: 11
-                            font.family: "monospace"
-                            color: "#e6e6f0"
-                        }
-                    }
+                    spacing: 6
 
                     Label {
-                        Layout.fillWidth: true
-                        text: modelData.desc
-                        font.pixelSize: 13
-                        color: "#c8c8d4"
+                        text: modelData.heading.toUpperCase()
+                        font.pixelSize: 10
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.8
+                        color: theme.textMuted
+                    }
+
+                    Repeater {
+                        model: modelData.items
+
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 12
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: modelData.desc
+                                font.pixelSize: 13
+                                color: theme.textPrimary
+                            }
+
+                            Rectangle {
+                                implicitWidth: keyLbl.implicitWidth + 16
+                                implicitHeight: 23
+                                radius: theme.smallRadius
+                                color: theme.surface
+                                border.color: theme.border
+                                border.width: 1
+
+                                Label {
+                                    id: keyLbl
+                                    anchors.centerIn: parent
+                                    text: modelData.key
+                                    font.pixelSize: 11
+                                    font.family: theme.monoFontFamily
+                                    color: theme.textSecondary
+                                }
+                            }
+                        }
                     }
                 }
             }

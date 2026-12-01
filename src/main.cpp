@@ -18,6 +18,7 @@
 #include <cstring>
 
 #include "backend.h"
+#include "iconprovider.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -190,12 +191,13 @@ int cmdScreenshot(int argc, char **argv) {
     Translator translator(langFile);
     app.installTranslator(&translator);
 
-    // Default Omarchy accent so screenshots do not depend on the user's current theme.
-    Theme theme(tmp.filePath("no-theme"));
+    // Default Omarchy accent unless --live-theme is passed, so README shots stay deterministic.
+    Theme theme(hasFlag(argc, argv, "--live-theme") ? QString() : tmp.filePath("no-theme"));
     blue::Backend backend(tmp.filePath("demo.db"));
     backend.loadDemoData();
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("icon"), new blue::IconProvider);
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
@@ -213,12 +215,14 @@ int cmdScreenshot(int argc, char **argv) {
     window->resize(w, h);
     if (hasFlag(argc, argv, "--setup"))
         window->setProperty("setupVisible", true);
+    if (hasFlag(argc, argv, "--new-chat"))
+        window->setProperty("newChatVisible", true);
     if (hasFlag(argc, argv, "--help-overlay"))
         window->setProperty("helpVisible", true);
     window->show();
 
     QEventLoop loop;
-    QTimer::singleShot(150, &loop, &QEventLoop::quit);
+    QTimer::singleShot(260, &loop, &QEventLoop::quit);
     loop.exec();
 
     const QImage img = window->grabWindow();
@@ -272,6 +276,7 @@ int main(int argc, char *argv[]) {
         backend.start();
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("icon"), new blue::IconProvider);
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);

@@ -1,5 +1,8 @@
 #include "models.h"
 
+#include <QDateTime>
+#include <QLocale>
+
 namespace blue {
 
 namespace {
@@ -76,7 +79,22 @@ int MessageListModel::rowCount(const QModelIndex &parent) const {
 QVariant MessageListModel::data(const QModelIndex &index, int role) const {
     if (!index.isValid() || index.row() < 0 || index.row() >= m_messages.size())
         return {};
-    const StoredMessage &m = m_messages[index.row()];
+    const int row = index.row();
+    const StoredMessage &m = m_messages[row];
+
+    auto sameCluster = [](const StoredMessage &a, const StoredMessage &b) {
+        if (a.direction != b.direction)
+            return false;
+        if (a.direction == "in" && a.senderAddress != b.senderAddress)
+            return false;
+        const QDateTime da = QDateTime::fromMSecsSinceEpoch(a.timestampMs);
+        const QDateTime db = QDateTime::fromMSecsSinceEpoch(b.timestampMs);
+        return da.date() == db.date() && qAbs(b.timestampMs - a.timestampMs) <= 180000;
+    };
+
+    const bool withPrev = row > 0 && sameCluster(m_messages[row - 1], m);
+    const bool withNext = row + 1 < m_messages.size() && sameCluster(m, m_messages[row + 1]);
+
     switch (role) {
     case IdRole: return m.id;
     case DirectionRole: return m.direction;
@@ -86,14 +104,28 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const {
     case TimestampMsRole: return m.timestampMs;
     case ReadRole: return m.read;
     case StatusRole: return m.status;
-    case ShowSenderRole: {
-        if (!m_isGroup || m.direction != "in")
-            return false;
-        if (index.row() == 0)
+    case ShowSenderRole:
+        return m_isGroup && m.direction == "in" && !withPrev;
+    case ShowDateSeparatorRole: {
+        if (row == 0)
             return true;
-        const StoredMessage &prev = m_messages[index.row() - 1];
-        return prev.direction != "in" || prev.senderAddress != m.senderAddress;
+        const QDate prevDate = QDateTime::fromMSecsSinceEpoch(m_messages[row - 1].timestampMs).date();
+        const QDate curDate = QDateTime::fromMSecsSinceEpoch(m.timestampMs).date();
+        return prevDate != curDate;
     }
+    case DateLabelRole: {
+        const QDate curDate = QDateTime::fromMSecsSinceEpoch(m.timestampMs).date();
+        const QDate today = QDate::currentDate();
+        if (curDate == today)
+            return tr("Today");
+        if (curDate == today.addDays(-1))
+            return tr("Yesterday");
+        return QLocale().toString(curDate, QLocale::LongFormat);
+    }
+    case GroupedWithPrevRole: return withPrev;
+    case GroupedWithNextRole: return withNext;
+    case ShowTimestampRole:
+        return !withNext || (m.direction == "out" && m.status != "sent");
     default: return {};
     }
 }
@@ -109,6 +141,11 @@ QHash<int, QByteArray> MessageListModel::roleNames() const {
         {ReadRole, "read"},
         {StatusRole, "status"},
         {ShowSenderRole, "showSender"},
+        {ShowDateSeparatorRole, "showDateSeparator"},
+        {DateLabelRole, "dateLabel"},
+        {GroupedWithPrevRole, "groupedWithPrev"},
+        {GroupedWithNextRole, "groupedWithNext"},
+        {ShowTimestampRole, "showTimestamp"},
     };
 }
 

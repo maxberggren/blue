@@ -281,13 +281,23 @@ private slots:
         QTemporaryDir dir;
         Theme fallback(dir.path());
         QCOMPARE(fallback.accent(), QString("#FFD60A"));
-        QCOMPARE(fallback.accentForeground(), QString("black"));
+        QCOMPARE(fallback.accentForeground(), QString("#0d0d0d"));
+        QCOMPARE(fallback.materialScale(), 0);
 
         QDir(dir.path()).mkpath("theme");
-        writeFile(dir.path() + "/theme/colors.toml", "accent = \"#112233\"\n");
+        writeFile(dir.path() + "/theme/colors.toml",
+                  "mode = \"dark\"\naccent = \"#112233\"\nbackground = \"#121212\"\ndark_background = \"#0d0d0d\"\n");
         Theme loaded(dir.path());
         QCOMPARE(loaded.accent(), QString("#112233"));
-        QCOMPARE(loaded.accentForeground(), QString("white"));
+        QCOMPARE(loaded.accentForeground(), QString("#ffffff"));
+        QCOMPARE(loaded.background(), QString("#121212"));
+        QCOMPARE(loaded.sidebar(), QString("#0d0d0d"));
+        QVERIFY(!loaded.isLight());
+
+        writeFile(dir.path() + "/theme/colors.toml", "mode = \"light\"\naccent = \"#0A84FF\"\nbackground = \"#f8f8fa\"\n");
+        Theme lightTheme(dir.path());
+        QVERIFY(lightTheme.isLight());
+        QCOMPARE(lightTheme.background(), QString("#f8f8fa"));
     }
 
     void themeFollowsHyprlandRounding() {

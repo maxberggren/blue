@@ -37,6 +37,7 @@ class Backend : public QObject {
 
     Q_PROPERTY(QString activeThreadKey READ activeThreadKey NOTIFY activeThreadChanged)
     Q_PROPERTY(QString activeThreadTitle READ activeThreadTitle NOTIFY activeThreadChanged)
+    Q_PROPERTY(QString activeThreadInitials READ activeThreadInitials NOTIFY activeThreadChanged)
     Q_PROPERTY(QString activeThreadSubtitle READ activeThreadSubtitle NOTIFY activeThreadChanged)
     Q_PROPERTY(bool activeThreadIsGroup READ activeThreadIsGroup NOTIFY activeThreadChanged)
     Q_PROPERTY(bool activeThreadGroupConfirmed READ activeThreadGroupConfirmed NOTIFY activeThreadChanged)
@@ -88,6 +89,7 @@ public:
 
     QString activeThreadKey() const { return m_activeThreadKey; }
     QString activeThreadTitle() const;
+    QString activeThreadInitials() const;
     QString activeThreadSubtitle() const;
     bool activeThreadIsGroup() const;
     bool activeThreadGroupConfirmed() const;
@@ -119,10 +121,17 @@ public:
     Q_INVOKABLE void selectNextThread();
     Q_INVOKABLE void selectPrevThread();
     Q_INVOKABLE void markActiveRead();
+    Q_INVOKABLE void markThreadRead(const QString &threadKey);
     Q_INVOKABLE void togglePinActive();
+    Q_INVOKABLE void togglePinThread(const QString &threadKey);
     Q_INVOKABLE void deleteActiveThread();
+    Q_INVOKABLE void deleteThread(const QString &threadKey);
 
     Q_INVOKABLE bool sendText(const QString &body);
+    Q_INVOKABLE bool retryMessage(qint64 messageId, const QString &body);
+    Q_INVOKABLE void copyText(const QString &text);
+    Q_INVOKABLE QString draftForThread(const QString &threadKey) const;
+    Q_INVOKABLE void setDraftForThread(const QString &threadKey, const QString &text);
     Q_INVOKABLE QString startConversation(const QString &address, const QString &displayName = {});
     Q_INVOKABLE bool confirmGroupRoster(const QString &recipientsCsv);
 
@@ -189,6 +198,7 @@ private:
     QTimer m_noticeTimer;
 
     QHash<QString, qint64> m_pendingSends; // requestId -> messageId
+    QHash<QString, QString> m_drafts;      // threadKey -> unsent draft text
 };
 
 } // namespace blue

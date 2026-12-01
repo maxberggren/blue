@@ -52,6 +52,11 @@ public:
         ReadRole,
         StatusRole,
         ShowSenderRole,
+        ShowDateSeparatorRole,
+        DateLabelRole,
+        GroupedWithPrevRole,
+        GroupedWithNextRole,
+        ShowTimestampRole,
     };
 
     explicit MessageListModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}

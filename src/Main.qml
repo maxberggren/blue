@@ -11,20 +11,52 @@ ApplicationWindow {
     minimumHeight: 460
     visible: true
     title: backend.totalUnread > 0 ? qsTr("Blue (%1)").arg(backend.totalUnread) : qsTr("Blue")
-    color: "#0e0e10"
+    color: theme.background
+    font.family: theme.fontFamily
 
-    Material.theme: Material.Dark
+    Material.theme: theme.isLight ? Material.Light : Material.Dark
     Material.accent: theme.accent
-    Material.roundedScale: theme.radius
+    Material.roundedScale: theme.materialScale
 
     property bool setupVisible: false
     property bool newChatVisible: false
     property bool helpVisible: false
+    property string confirmDeleteKey: ""
+    property string lastThreadKey: ""
+    property bool syncingSpin: false
+    property bool atBottom: true
 
-    readonly property bool typingFocused: searchField.activeFocus || composer.activeFocus ||
+    readonly property bool typingFocused: searchField.inputActiveFocus || composer.activeFocus ||
                                           rosterField.activeFocus || setupVisible || newChatVisible
     readonly property bool narrow: width < 760
-    readonly property int smallRadius: Math.min(4, theme.radius)
+
+    Timer {
+        id: syncSpinTimer
+        interval: 900
+        onTriggered: win.syncingSpin = false
+    }
+
+    function triggerSync() {
+        win.syncingSpin = true
+        syncSpinTimer.restart()
+        backend.syncInbox()
+        backend.syncContacts()
+    }
+
+    // Save & restore per-thread unsent drafts when switching conversations.
+    Connections {
+        target: backend
+        function onActiveThreadChanged() {
+            if (backend.activeThreadKey === win.lastThreadKey)
+                return
+            if (win.lastThreadKey.length > 0)
+                backend.setDraftForThread(win.lastThreadKey, composer.text)
+            win.lastThreadKey = backend.activeThreadKey
+            composer.text = backend.draftForThread(win.lastThreadKey)
+            win.atBottom = true
+            Qt.callLater(messageList.positionViewAtEnd)
+        }
+    }
 
     Connections {
         target: Qt.application
@@ -33,8 +65,7 @@ ApplicationWindow {
         }
     }
 
-    // Keyboard shortcuts: Ctrl shortcuts work everywhere; single-key shortcuts
-    // stay out of the way while typing in a text field.
+    // Keyboard shortcuts
     Shortcut { sequence: "F1"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "?"; enabled: !win.typingFocused; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "Q"; enabled: !win.typingFocused; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
@@ -43,9 +74,10 @@ ApplicationWindow {
     Shortcut { sequence: "N"; enabled: !win.typingFocused; context: Qt.ApplicationShortcut; onActivated: { win.setupVisible = false; win.helpVisible = false; win.newChatVisible = true } }
     Shortcut { sequence: "Ctrl+S"; context: Qt.ApplicationShortcut; onActivated: { win.newChatVisible = false; win.helpVisible = false; win.setupVisible = !win.setupVisible } }
     Shortcut { sequence: "S"; enabled: !win.typingFocused; context: Qt.ApplicationShortcut; onActivated: { win.newChatVisible = false; win.helpVisible = false; win.setupVisible = !win.setupVisible } }
-    Shortcut { sequence: "Ctrl+K"; context: Qt.ApplicationShortcut; onActivated: searchField.forceActiveFocus() }
-    Shortcut { sequence: "/"; enabled: !win.typingFocused; context: Qt.ApplicationShortcut; onActivated: searchField.forceActiveFocus() }
-    Shortcut { sequence: "Ctrl+R"; context: Qt.ApplicationShortcut; onActivated: { backend.syncInbox(); backend.syncContacts() } }
+    Shortcut { sequence: "Ctrl+K"; context: Qt.ApplicationShortcut; onActivated: searchField.forceInputFocus() }
+    Shortcut { sequence: "/"; enabled: !win.typingFocused; context: Qt.ApplicationShortcut; onActivated: searchField.forceInputFocus() }
+    Shortcut { sequence: "I"; enabled: !win.typingFocused && backend.activeThreadKey.length > 0; context: Qt.ApplicationShortcut; onActivated: composer.forceActiveFocus() }
+    Shortcut { sequence: "Ctrl+R"; context: Qt.ApplicationShortcut; onActivated: win.triggerSync() }
     Shortcut { sequence: "Ctrl+Down"; context: Qt.ApplicationShortcut; onActivated: backend.selectNextThread() }
     Shortcut { sequence: "Ctrl+Up"; context: Qt.ApplicationShortcut; onActivated: backend.selectPrevThread() }
     Shortcut { sequence: "J"; enabled: !win.typingFocused; context: Qt.ApplicationShortcut; onActivated: backend.selectNextThread() }
@@ -55,11 +87,35 @@ ApplicationWindow {
         sequence: "Escape"
         context: Qt.ApplicationShortcut
         onActivated: {
-            if (win.helpVisible) win.helpVisible = false
+            if (win.confirmDeleteKey.length > 0) win.confirmDeleteKey = ""
+            else if (win.helpVisible) win.helpVisible = false
             else if (win.newChatVisible) win.newChatVisible = false
             else if (win.setupVisible) win.setupVisible = false
-            else if (searchField.activeFocus) { backend.searchQuery = ""; rootFocus.forceActiveFocus() }
+            else if (searchField.inputActiveFocus) { backend.searchQuery = ""; rootFocus.forceActiveFocus() }
             else if (composer.activeFocus) rootFocus.forceActiveFocus()
+        }
+    }
+
+    // Sidebar thread right-click context menu
+    Menu {
+        id: threadMenu
+        property string targetKey: ""
+        property bool targetPinned: false
+        property int targetUnread: 0
+
+        MenuItem {
+            text: threadMenu.targetPinned ? qsTr("Unpin conversation") : qsTr("Pin conversation")
+            onTriggered: backend.togglePinThread(threadMenu.targetKey)
+        }
+        MenuItem {
+            text: qsTr("Mark as read")
+            enabled: threadMenu.targetUnread > 0
+            onTriggered: backend.markThreadRead(threadMenu.targetKey)
+        }
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("Delete conversation")
+            onTriggered: win.confirmDeleteKey = threadMenu.targetKey
         }
     }
 
@@ -74,82 +130,105 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
-            // Top diagnostic banner when BlueZ/OBEX/iPhone needs attention.
+            // Top diagnostic banner (smooth reveal)
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: diagnosticRow.implicitHeight + 16
-                visible: backend.diagnostic.length > 0
-                color: "#221a12"
+                Layout.preferredHeight: backend.diagnostic.length > 0 ? diagnosticRow.implicitHeight + 16 : 0
+                visible: Layout.preferredHeight > 0
+                clip: true
+                color: theme.elevated
+
+                Behavior on Layout.preferredHeight { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     height: 1
-                    color: "#3d2d1d"
+                    color: theme.border
                 }
 
                 RowLayout {
                     id: diagnosticRow
-                    anchors.fill: parent
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
                     anchors.leftMargin: 16
                     anchors.rightMargin: 12
-                    spacing: 12
+                    spacing: 10
 
-                    Rectangle {
-                        width: 8
-                        height: 8
-                        radius: 4
-                        color: "#FFB020"
+                    Image {
+                        Layout.preferredWidth: 15
+                        Layout.preferredHeight: 15
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 30
+                        sourceSize.height: 30
+                        smooth: true
+                        source: "image://icon/alert/" + theme.hex(theme.warning)
                     }
 
                     Label {
                         Layout.fillWidth: true
                         text: backend.diagnostic
-                        color: "#f7dfb8"
-                        font.pixelSize: 13
+                        color: theme.textPrimary
+                        font.pixelSize: 12
                         wrapMode: Text.WordWrap
                     }
 
-                    Button {
+                    ActionButton {
                         text: qsTr("Setup")
-                        flat: true
-                        Material.roundedScale: win.smallRadius
+                        buttonHeight: 28
                         onClicked: win.setupVisible = true
                     }
                 }
             }
 
-            // Ephemeral toast/notice bar.
+            // Ephemeral toast banner
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: noticeRow.implicitHeight + 12
-                visible: backend.noticeText.length > 0
-                color: "#181d26"
+                Layout.preferredHeight: backend.noticeText.length > 0 ? noticeRow.implicitHeight + 12 : 0
+                visible: Layout.preferredHeight > 0
+                clip: true
+                color: theme.accentSubtle
+
+                Behavior on Layout.preferredHeight { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: theme.borderSubtle
+                }
 
                 RowLayout {
                     id: noticeRow
-                    anchors.fill: parent
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
                     anchors.leftMargin: 16
-                    anchors.rightMargin: 12
+                    anchors.rightMargin: 10
                     spacing: 10
 
                     Label {
                         Layout.fillWidth: true
                         text: backend.noticeText
-                        color: "#d6e4ff"
-                        font.pixelSize: 13
+                        color: theme.textPrimary
+                        font.pixelSize: 12
                         wrapMode: Text.WordWrap
                     }
 
-                    ToolButton {
-                        text: "×"
+                    IconButton {
+                        implicitWidth: 26
+                        implicitHeight: 26
+                        iconName: "close"
+                        iconSize: 14
                         onClicked: backend.dismissNotice()
                     }
                 }
             }
 
-            // Main split view: thread list on the left, active conversation on the right.
+            // Main split view
             RowLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -157,9 +236,9 @@ ApplicationWindow {
 
                 // Left sidebar
                 Rectangle {
-                    Layout.preferredWidth: win.narrow ? 240 : 308
+                    Layout.preferredWidth: win.narrow ? 236 : 300
                     Layout.fillHeight: true
-                    color: "#131317"
+                    color: theme.sidebar
 
                     ColumnLayout {
                         anchors.fill: parent
@@ -168,7 +247,10 @@ ApplicationWindow {
                         // Sidebar header
                         RowLayout {
                             Layout.fillWidth: true
-                            Layout.margins: 12
+                            Layout.leftMargin: 14
+                            Layout.rightMargin: 10
+                            Layout.topMargin: 12
+                            Layout.bottomMargin: 10
                             spacing: 6
 
                             ColumnLayout {
@@ -177,92 +259,72 @@ ApplicationWindow {
 
                                 Label {
                                     text: qsTr("Messages")
-                                    font.pixelSize: 17
+                                    font.pixelSize: 16
                                     font.weight: Font.DemiBold
-                                    color: "#f5f5f7"
+                                    color: theme.textPrimary
                                 }
 
                                 RowLayout {
                                     spacing: 6
+
                                     Rectangle {
-                                        width: 8
-                                        height: 8
-                                        radius: 4
-                                        color: backend.mapConnected ? "#30D158"
-                                             : backend.classicConnected ? "#FFB020"
-                                             : "#6e6e78"
+                                        id: statusDot
+                                        width: 7
+                                        height: 7
+                                        radius: 3.5
+                                        color: backend.mapConnected ? theme.success
+                                             : backend.classicConnected ? theme.warning
+                                             : theme.textMuted
+
+                                        SequentialAnimation on opacity {
+                                            running: (backend.classicConnected && !backend.mapConnected) || backend.scanning
+                                            loops: Animation.Infinite
+                                            NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
+                                            NumberAnimation { to: 1.0; duration: 700; easing.type: Easing.InOutSine }
+                                            onRunningChanged: if (!running) statusDot.opacity = 1.0
+                                        }
                                     }
+
                                     Label {
                                         Layout.fillWidth: true
                                         text: backend.statusSummary
                                         elide: Text.ElideRight
                                         font.pixelSize: 11
-                                        color: "#9a9aa6"
+                                        color: theme.textSecondary
                                     }
                                 }
                             }
 
-                            ToolButton {
-                                text: "+"
-                                font.pixelSize: 18
-                                ToolTip.visible: hovered
-                                ToolTip.text: qsTr("New conversation (Ctrl+N)")
+                            IconButton {
+                                iconName: "plus"
+                                tooltip: qsTr("New conversation (Ctrl+N)")
                                 onClicked: win.newChatVisible = true
                             }
 
-                            ToolButton {
-                                text: "⚙"
-                                font.pixelSize: 15
-                                ToolTip.visible: hovered
-                                ToolTip.text: qsTr("iPhone & Bluetooth setup (Ctrl+S)")
+                            IconButton {
+                                iconName: "settings"
+                                active: win.setupVisible
+                                tooltip: qsTr("iPhone & Bluetooth setup (Ctrl+S)")
                                 onClicked: win.setupVisible = true
                             }
                         }
 
                         // Search box
-                        Item {
+                        FilterInput {
+                            id: searchField
                             Layout.fillWidth: true
                             Layout.leftMargin: 12
                             Layout.rightMargin: 12
                             Layout.bottomMargin: 10
-                            implicitHeight: 36
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: win.smallRadius
-                                color: "#1c1c22"
-                                border.color: searchField.activeFocus ? theme.accent : "#292933"
-                                border.width: 1
-                            }
-
-                            TextInput {
-                                id: searchField
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 10
-                                verticalAlignment: TextInput.AlignVCenter
-                                color: "#f5f5f7"
-                                selectionColor: theme.accent
-                                selectedTextColor: theme.accentForeground
-                                font.pixelSize: 13
-                                clip: true
-                                text: backend.searchQuery
-                                onTextChanged: backend.searchQuery = text
-
-                                Label {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    visible: searchField.text.length === 0
-                                    text: qsTr("Search conversations…")
-                                    color: "#72727e"
-                                    font.pixelSize: 13
-                                }
-                            }
+                            placeholderText: qsTr("Search conversations…")
+                            text: backend.searchQuery
+                            onTextChanged: backend.searchQuery = text
                         }
 
                         Rectangle {
                             Layout.fillWidth: true
                             height: 1
-                            color: "#22222a"
+                            color: theme.borderSubtle
                         }
 
                         // Conversation list
@@ -275,6 +337,7 @@ ApplicationWindow {
                             spacing: 2
                             topMargin: 6
                             bottomMargin: 6
+                            ScrollBar.vertical: ThinScrollBar {}
 
                             delegate: Item {
                                 required property string threadKey
@@ -288,35 +351,53 @@ ApplicationWindow {
 
                                 readonly property bool selected: backend.activeThreadKey === threadKey
                                 width: threadList.width
-                                height: 68
+                                height: 66
 
                                 Rectangle {
                                     anchors.fill: parent
                                     anchors.leftMargin: 6
                                     anchors.rightMargin: 6
                                     radius: theme.radius
-                                    color: selected ? "#23232d" : (rowMouse.containsMouse ? "#1a1a21" : "transparent")
-                                    border.color: selected ? theme.accent : "transparent"
-                                    border.width: selected ? 1 : 0
+                                    color: selected ? theme.selection
+                                         : (rowMouse.containsMouse ? theme.surface : "transparent")
+
+                                    Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                                    // Subtle left accent indicator on selected row
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 2
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 3
+                                        height: selected ? 26 : 0
+                                        radius: 1.5
+                                        color: theme.accent
+                                        opacity: selected ? 1.0 : 0.0
+
+                                        Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                    }
 
                                     RowLayout {
                                         anchors.fill: parent
-                                        anchors.leftMargin: 10
+                                        anchors.leftMargin: 12
                                         anchors.rightMargin: 10
                                         spacing: 10
 
-                                        // Avatar circle (true circle keeps fixed radius)
+                                        // Avatar circle
                                         Rectangle {
-                                            width: 38
-                                            height: 38
-                                            radius: 19
-                                            color: selected ? theme.accent : "#262632"
+                                            width: 36
+                                            height: 36
+                                            radius: 18
+                                            color: selected ? theme.accent : theme.surface
+
+                                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
                                             Label {
                                                 anchors.centerIn: parent
                                                 text: initials
-                                                color: selected ? theme.accentForeground : "#d6d6e0"
-                                                font.pixelSize: 13
+                                                color: selected ? theme.accentForeground : theme.textPrimary
+                                                font.pixelSize: 12
                                                 font.weight: Font.DemiBold
                                             }
                                         }
@@ -327,15 +408,26 @@ ApplicationWindow {
 
                                             RowLayout {
                                                 Layout.fillWidth: true
-                                                spacing: 6
+                                                spacing: 5
+
+                                                Image {
+                                                    visible: pinned
+                                                    Layout.preferredWidth: 11
+                                                    Layout.preferredHeight: 11
+                                                    fillMode: Image.PreserveAspectFit
+                                                    sourceSize.width: 22
+                                                    sourceSize.height: 22
+                                                    smooth: true
+                                                    source: "image://icon/star-filled/" + theme.hex(theme.accent)
+                                                }
 
                                                 Label {
                                                     Layout.fillWidth: true
-                                                    text: (pinned ? "★ " : "") + title
+                                                    text: title
                                                     elide: Text.ElideRight
-                                                    font.pixelSize: 14
+                                                    font.pixelSize: 13
                                                     font.weight: unreadCount > 0 ? Font.Bold : Font.Medium
-                                                    color: "#f5f5f7"
+                                                    color: theme.textPrimary
                                                 }
 
                                                 Label {
@@ -344,7 +436,8 @@ ApplicationWindow {
                                                         return backend.formatThreadTime(timestampMs)
                                                     }
                                                     font.pixelSize: 11
-                                                    color: "#7f7f8c"
+                                                    font.features: ({ "tnum": 1 })
+                                                    color: theme.textMuted
                                                 }
                                             }
 
@@ -357,7 +450,7 @@ ApplicationWindow {
                                                     text: preview.length > 0 ? preview : (isGroup ? qsTr("Group conversation") : qsTr("No messages yet"))
                                                     elide: Text.ElideRight
                                                     font.pixelSize: 12
-                                                    color: unreadCount > 0 ? "#dcdce6" : "#8b8b98"
+                                                    color: unreadCount > 0 ? theme.textPrimary : theme.textSecondary
                                                 }
 
                                                 Rectangle {
@@ -372,8 +465,9 @@ ApplicationWindow {
                                                         anchors.centerIn: parent
                                                         text: unreadCount.toLocaleString(Qt.locale(), 'f', 0)
                                                         color: theme.accentForeground
-                                                        font.pixelSize: 11
+                                                        font.pixelSize: 10
                                                         font.weight: Font.Bold
+                                                        font.features: ({ "tnum": 1 })
                                                     }
                                                 }
                                             }
@@ -384,15 +478,23 @@ ApplicationWindow {
                                         id: rowMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: {
-                                            backend.selectThread(threadKey)
-                                            composer.forceActiveFocus()
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: function(mouse) {
+                                            if (mouse.button === Qt.RightButton) {
+                                                threadMenu.targetKey = threadKey
+                                                threadMenu.targetPinned = pinned
+                                                threadMenu.targetUnread = unreadCount
+                                                threadMenu.popup()
+                                            } else {
+                                                backend.selectThread(threadKey)
+                                                composer.forceActiveFocus()
+                                            }
                                         }
                                     }
                                 }
                             }
 
-                            // Empty sidebar state
                             ColumnLayout {
                                 anchors.centerIn: parent
                                 width: parent.width - 36
@@ -403,7 +505,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     horizontalAlignment: Text.AlignHCenter
                                     text: qsTr("No conversations yet")
-                                    color: "#9a9aa6"
+                                    color: theme.textSecondary
                                     font.pixelSize: 14
                                     font.weight: Font.Medium
                                 }
@@ -413,7 +515,7 @@ ApplicationWindow {
                                     horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.WordWrap
                                     text: qsTr("Pair your iPhone in Setup or press Ctrl+N to start a conversation.")
-                                    color: "#6e6e7a"
+                                    color: theme.textMuted
                                     font.pixelSize: 12
                                 }
                             }
@@ -423,12 +525,15 @@ ApplicationWindow {
                         Rectangle {
                             Layout.fillWidth: true
                             height: 1
-                            color: "#22222a"
+                            color: theme.borderSubtle
                         }
 
                         RowLayout {
                             Layout.fillWidth: true
-                            Layout.margins: 8
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 8
+                            Layout.topMargin: 6
+                            Layout.bottomMargin: 6
                             spacing: 6
 
                             Label {
@@ -438,15 +543,17 @@ ApplicationWindow {
                                     return qsTr("%n contacts", "", backend.contactCount)
                                 }
                                 font.pixelSize: 11
-                                color: "#7f7f8c"
-                                leftPadding: 4
+                                font.features: ({ "tnum": 1 })
+                                color: theme.textMuted
                             }
 
-                            ToolButton {
-                                text: "?"
-                                font.pixelSize: 13
-                                ToolTip.visible: hovered
-                                ToolTip.text: qsTr("Keyboard shortcuts (?)")
+                            IconButton {
+                                implicitWidth: 28
+                                implicitHeight: 28
+                                iconName: "help"
+                                iconSize: 15
+                                active: win.helpVisible
+                                tooltip: qsTr("Keyboard shortcuts (?)")
                                 onClicked: win.helpVisible = true
                             }
                         }
@@ -457,7 +564,7 @@ ApplicationWindow {
                 Rectangle {
                     Layout.fillHeight: true
                     width: 1
-                    color: "#22222a"
+                    color: theme.borderSubtle
                 }
 
                 // Right conversation pane
@@ -465,12 +572,12 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
-                    // Empty state when no conversation is selected
+                    // Empty state
                     ColumnLayout {
                         anchors.centerIn: parent
                         width: Math.min(parent.width - 64, 420)
                         visible: backend.activeThreadKey.length === 0
-                        spacing: 12
+                        spacing: 14
 
                         Label {
                             Layout.fillWidth: true
@@ -478,7 +585,7 @@ ApplicationWindow {
                             text: qsTr("Blue")
                             font.pixelSize: 28
                             font.weight: Font.DemiBold
-                            color: "#f5f5f7"
+                            color: theme.textPrimary
                         }
 
                         Label {
@@ -486,7 +593,7 @@ ApplicationWindow {
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
                             text: qsTr("Read and send iMessage, SMS, and RCS through your paired iPhone over Bluetooth.")
-                            color: "#9a9aa6"
+                            color: theme.textSecondary
                             font.pixelSize: 14
                         }
 
@@ -494,16 +601,16 @@ ApplicationWindow {
                             Layout.alignment: Qt.AlignHCenter
                             spacing: 10
 
-                            Button {
+                            ActionButton {
                                 text: qsTr("Set up iPhone")
-                                highlighted: true
-                                Material.roundedScale: theme.radius
+                                iconName: "bluetooth"
+                                primary: true
                                 onClicked: win.setupVisible = true
                             }
 
-                            Button {
+                            ActionButton {
                                 text: qsTr("New message")
-                                Material.roundedScale: theme.radius
+                                iconName: "plus"
                                 onClicked: win.newChatVisible = true
                             }
                         }
@@ -518,54 +625,73 @@ ApplicationWindow {
                         // Conversation header
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 62
-                            color: "#111115"
+                            Layout.preferredHeight: 60
+                            color: theme.elevated
 
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: 18
+                                anchors.leftMargin: 16
                                 anchors.rightMargin: 12
-                                spacing: 10
+                                spacing: 12
+
+                                Rectangle {
+                                    width: 34
+                                    height: 34
+                                    radius: 17
+                                    color: theme.accentSubtle
+                                    border.color: theme.borderSubtle
+                                    border.width: 1
+
+                                    Label {
+                                        anchors.centerIn: parent
+                                        text: backend.activeThreadInitials
+                                        color: theme.accent
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    spacing: 2
+                                    spacing: 1
 
                                     Label {
                                         Layout.fillWidth: true
                                         text: backend.activeThreadTitle
                                         elide: Text.ElideRight
-                                        font.pixelSize: 16
+                                        font.pixelSize: 15
                                         font.weight: Font.DemiBold
-                                        color: "#f5f5f7"
+                                        color: theme.textPrimary
                                     }
 
                                     Label {
                                         Layout.fillWidth: true
                                         text: backend.activeThreadSubtitle
                                         elide: Text.ElideRight
-                                        font.pixelSize: 12
-                                        color: "#8e8e9b"
+                                        font.pixelSize: 11
+                                        color: theme.textSecondary
                                     }
                                 }
 
-                                ToolButton {
-                                    text: backend.activeThreadPinned ? "★" : "☆"
-                                    font.pixelSize: 15
-                                    ToolTip.visible: hovered
-                                    ToolTip.text: backend.activeThreadPinned ? qsTr("Unpin conversation") : qsTr("Pin conversation")
+                                IconButton {
+                                    iconName: backend.activeThreadPinned ? "star-filled" : "star"
+                                    active: backend.activeThreadPinned
+                                    tooltip: backend.activeThreadPinned ? qsTr("Unpin conversation") : qsTr("Pin conversation")
                                     onClicked: backend.togglePinActive()
                                 }
 
-                                ToolButton {
-                                    text: "↻"
-                                    font.pixelSize: 16
-                                    ToolTip.visible: hovered
-                                    ToolTip.text: qsTr("Sync inbox & contacts (Ctrl+R)")
-                                    onClicked: {
-                                        backend.syncInbox()
-                                        backend.syncContacts()
-                                    }
+                                IconButton {
+                                    iconName: "refresh"
+                                    spinning: win.syncingSpin
+                                    tooltip: qsTr("Sync inbox & contacts (Ctrl+R)")
+                                    onClicked: win.triggerSync()
+                                }
+
+                                IconButton {
+                                    iconName: "trash"
+                                    hoverIconColor: theme.danger
+                                    tooltip: qsTr("Delete conversation")
+                                    onClicked: win.confirmDeleteKey = backend.activeThreadKey
                                 }
                             }
 
@@ -574,23 +700,23 @@ ApplicationWindow {
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
                                 height: 1
-                                color: "#22222a"
+                                color: theme.borderSubtle
                             }
                         }
 
-                        // Group roster confirmation bar (required once before replying to groups)
+                        // Group roster confirmation bar
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.preferredHeight: rosterCol.implicitHeight + 20
                             visible: backend.activeThreadIsGroup && !backend.activeThreadGroupConfirmed
-                            color: "#1b1a24"
+                            color: theme.accentSubtle
 
                             ColumnLayout {
                                 id: rosterCol
                                 anchors.fill: parent
                                 anchors.margins: 10
-                                anchors.leftMargin: 18
-                                anchors.rightMargin: 18
+                                anchors.leftMargin: 16
+                                anchors.rightMargin: 16
                                 spacing: 8
 
                                 Label {
@@ -598,25 +724,40 @@ ApplicationWindow {
                                     wrapMode: Text.WordWrap
                                     text: qsTr("Confirm every recipient (phone or Apple ID, comma-separated) before sending a group reply:")
                                     font.pixelSize: 12
-                                    color: "#d4d4e4"
+                                    color: theme.textPrimary
                                 }
 
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 8
 
-                                    TextField {
-                                        id: rosterField
+                                    Rectangle {
                                         Layout.fillWidth: true
-                                        placeholderText: qsTr("+46705550142, friend@icloud.com")
-                                        text: backend.activeThreadReplyCsv
-                                        Material.roundedScale: win.smallRadius
+                                        implicitHeight: 34
+                                        radius: theme.smallRadius
+                                        color: theme.surface
+                                        border.color: rosterField.activeFocus ? theme.accent : theme.border
+                                        border.width: 1
+
+                                        TextInput {
+                                            id: rosterField
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            color: theme.textPrimary
+                                            selectionColor: theme.accent
+                                            selectedTextColor: theme.accentForeground
+                                            font.pixelSize: 12
+                                            clip: true
+                                            text: backend.activeThreadReplyCsv
+                                            onAccepted: backend.confirmGroupRoster(text)
+                                        }
                                     }
 
-                                    Button {
+                                    ActionButton {
                                         text: qsTr("Confirm roster")
-                                        highlighted: true
-                                        Material.roundedScale: win.smallRadius
+                                        primary: true
                                         onClicked: backend.confirmGroupRoster(rosterField.text)
                                     }
                                 }
@@ -627,94 +768,234 @@ ApplicationWindow {
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
                                 height: 1
-                                color: "#2d2a3d"
+                                color: theme.border
                             }
                         }
 
-                        // Message transcript
-                        ListView {
-                            id: messageList
+                        // Transcript container (with floating Jump-to-latest pill)
+                        Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            clip: true
-                            model: backend.messages
-                            spacing: 6
-                            topMargin: 14
-                            bottomMargin: 14
 
-                            onCountChanged: Qt.callLater(positionViewAtEnd)
+                            ListView {
+                                id: messageList
+                                anchors.fill: parent
+                                clip: true
+                                model: backend.messages
+                                spacing: 0
+                                topMargin: 14
+                                bottomMargin: 14
+                                ScrollBar.vertical: ThinScrollBar {}
 
-                            delegate: Item {
-                                required property string direction
-                                required property string senderName
-                                required property string body
-                                required property double timestampMs
-                                required property string status
-                                required property bool showSender
+                                onContentYChanged: {
+                                    win.atBottom = (contentHeight <= height) || (contentY + height >= contentHeight - 40)
+                                }
 
-                                readonly property bool outgoing: direction === "out"
-                                width: messageList.width
-                                height: bubbleCol.implicitHeight + 4
+                                onCountChanged: {
+                                    if (win.atBottom)
+                                        Qt.callLater(positionViewAtEnd)
+                                }
 
-                                ColumnLayout {
-                                    id: bubbleCol
-                                    anchors.left: outgoing ? undefined : parent.left
-                                    anchors.right: outgoing ? parent.right : undefined
-                                    anchors.leftMargin: 18
-                                    anchors.rightMargin: 18
-                                    width: Math.min(parent.width * 0.72, 540)
-                                    spacing: 3
-
-                                    Label {
-                                        visible: showSender
-                                        text: senderName
-                                        font.pixelSize: 11
-                                        font.weight: Font.Medium
-                                        color: "#8e8e9b"
-                                        leftPadding: 4
+                                add: Transition {
+                                    ParallelAnimation {
+                                        NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
+                                        NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
                                     }
+                                }
 
-                                    Rectangle {
-                                        Layout.alignment: outgoing ? Qt.AlignRight : Qt.AlignLeft
-                                        implicitWidth: Math.min(bubbleCol.width, msgText.implicitWidth + 24)
-                                        implicitHeight: msgText.implicitHeight + 16
-                                        radius: theme.radius
-                                        color: outgoing ? theme.accent : "#1d1d24"
+                                delegate: Item {
+                                    required property double messageId
+                                    required property string direction
+                                    required property string senderName
+                                    required property string body
+                                    required property double timestampMs
+                                    required property string status
+                                    required property bool showSender
+                                    required property bool showDateSeparator
+                                    required property string dateLabel
+                                    required property bool groupedWithPrev
+                                    required property bool groupedWithNext
+                                    required property bool showTimestamp
 
-                                        TextEdit {
-                                            id: msgText
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 12
-                                            anchors.rightMargin: 12
-                                            anchors.topMargin: 8
-                                            anchors.bottomMargin: 8
-                                            readOnly: true
-                                            selectByMouse: true
-                                            wrapMode: TextEdit.Wrap
-                                            text: body
-                                            color: outgoing ? theme.accentForeground : "#f2f2f7"
-                                            selectionColor: outgoing ? "#33000000" : theme.accent
-                                            font.pixelSize: 14
+                                    readonly property bool outgoing: direction === "out"
+                                    readonly property bool canRetry: outgoing && (status === "failed" || status === "uncertain")
+                                    width: messageList.width
+                                    height: msgCol.implicitHeight + (groupedWithPrev ? 2 : 8)
+
+                                    ColumnLayout {
+                                        id: msgCol
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        anchors.topMargin: groupedWithPrev ? 2 : 8
+                                        spacing: 4
+
+                                        // Date separator pill
+                                        Item {
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 26
+                                            visible: showDateSeparator
+
+                                            Rectangle {
+                                                anchors.centerIn: parent
+                                                implicitWidth: dateLbl.implicitWidth + 18
+                                                implicitHeight: 20
+                                                radius: theme.radius > 0 ? 10 : 0
+                                                color: theme.surface
+                                                border.color: theme.borderSubtle
+                                                border.width: 1
+
+                                                Label {
+                                                    id: dateLbl
+                                                    anchors.centerIn: parent
+                                                    text: {
+                                                        const _lang = translator.language
+                                                        return dateLabel
+                                                    }
+                                                    font.pixelSize: 10
+                                                    font.weight: Font.Medium
+                                                    color: theme.textSecondary
+                                                }
+                                            }
                                         }
-                                    }
 
-                                    Label {
-                                        Layout.alignment: outgoing ? Qt.AlignRight : Qt.AlignLeft
-                                        font.pixelSize: 10
-                                        color: status === "failed" ? "#FF6B6B"
-                                             : status === "uncertain" ? "#FFB020"
-                                             : "#6e6e7a"
-                                        text: {
-                                            const _lang = translator.language
-                                            const t = backend.formatTimestamp(timestampMs)
-                                            if (!outgoing) return t
-                                            if (status === "sending") return qsTr("%1 · Sending…").arg(t)
-                                            if (status === "failed") return qsTr("%1 · Failed").arg(t)
-                                            if (status === "uncertain") return qsTr("%1 · Check iPhone").arg(t)
-                                            return t
+                                        // Bubble block
+                                        ColumnLayout {
+                                            Layout.alignment: outgoing ? Qt.AlignRight : Qt.AlignLeft
+                                            Layout.leftMargin: 18
+                                            Layout.rightMargin: 18
+                                            Layout.maximumWidth: Math.min(messageList.width * 0.72, 540)
+                                            spacing: 3
+
+                                            Label {
+                                                visible: showSender
+                                                text: senderName
+                                                font.pixelSize: 11
+                                                font.weight: Font.Medium
+                                                color: theme.textSecondary
+                                                leftPadding: 4
+                                            }
+
+                                            RowLayout {
+                                                Layout.alignment: outgoing ? Qt.AlignRight : Qt.AlignLeft
+                                                spacing: 6
+
+                                                // Hover copy action (left of outgoing bubble)
+                                                IconButton {
+                                                    visible: outgoing
+                                                    opacity: bubbleHover.hovered ? 0.85 : 0.0
+                                                    implicitWidth: 26
+                                                    implicitHeight: 26
+                                                    iconName: "copy"
+                                                    iconSize: 13
+                                                    tooltip: qsTr("Copy message")
+                                                    onClicked: backend.copyText(body)
+
+                                                    Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                                }
+
+                                                Rectangle {
+                                                    id: bubbleRect
+                                                    implicitWidth: Math.min(Math.min(messageList.width * 0.70, 520), msgText.implicitWidth + 24)
+                                                    implicitHeight: msgText.implicitHeight + 16
+                                                    radius: theme.radius
+                                                    color: outgoing ? theme.accent : theme.surface
+                                                    border.color: outgoing ? "transparent" : theme.borderSubtle
+                                                    border.width: outgoing ? 0 : 1
+
+                                                    TextEdit {
+                                                        id: msgText
+                                                        anchors.fill: parent
+                                                        anchors.leftMargin: 12
+                                                        anchors.rightMargin: 12
+                                                        anchors.topMargin: 8
+                                                        anchors.bottomMargin: 8
+                                                        readOnly: true
+                                                        selectByMouse: true
+                                                        wrapMode: TextEdit.Wrap
+                                                        text: body
+                                                        color: outgoing ? theme.accentForeground : theme.textPrimary
+                                                        selectionColor: outgoing ? "#33000000" : theme.accent
+                                                        font.family: theme.fontFamily
+                                                        font.pixelSize: 14
+                                                    }
+                                                }
+
+                                                // Hover copy action (right of incoming bubble)
+                                                IconButton {
+                                                    visible: !outgoing
+                                                    opacity: bubbleHover.hovered ? 0.85 : 0.0
+                                                    implicitWidth: 26
+                                                    implicitHeight: 26
+                                                    iconName: "copy"
+                                                    iconSize: 13
+                                                    tooltip: qsTr("Copy message")
+                                                    onClicked: backend.copyText(body)
+
+                                                    Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                                }
+
+                                                HoverHandler { id: bubbleHover }
+                                            }
+
+                                            // Timestamp + retry row
+                                            RowLayout {
+                                                visible: showTimestamp
+                                                Layout.alignment: outgoing ? Qt.AlignRight : Qt.AlignLeft
+                                                spacing: 8
+
+                                                Label {
+                                                    font.pixelSize: 10
+                                                    font.features: ({ "tnum": 1 })
+                                                    color: status === "failed" ? theme.danger
+                                                         : status === "uncertain" ? theme.warning
+                                                         : theme.textMuted
+                                                    text: {
+                                                        const _lang = translator.language
+                                                        const t = backend.formatTimestamp(timestampMs)
+                                                        if (!outgoing) return t
+                                                        if (status === "sending") return qsTr("%1 · Sending…").arg(t)
+                                                        if (status === "failed") return qsTr("%1 · Failed").arg(t)
+                                                        if (status === "uncertain") return qsTr("%1 · Check iPhone").arg(t)
+                                                        return t
+                                                    }
+                                                }
+
+                                                Label {
+                                                    visible: canRetry
+                                                    text: qsTr("Retry")
+                                                    font.pixelSize: 10
+                                                    font.weight: Font.DemiBold
+                                                    color: theme.accent
+
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: backend.retryMessage(messageId, body)
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
+                            }
+
+                            // Floating Jump-to-latest pill when scrolled up
+                            ActionButton {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 12
+                                text: qsTr("Jump to latest")
+                                iconName: "chevron-down"
+                                buttonHeight: 30
+                                opacity: win.atBottom ? 0.0 : 0.96
+                                visible: opacity > 0.02
+                                onClicked: {
+                                    win.atBottom = true
+                                    messageList.positionViewAtEnd()
+                                }
+
+                                Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                             }
                         }
 
@@ -722,19 +1003,19 @@ ApplicationWindow {
                         Rectangle {
                             Layout.fillWidth: true
                             height: 1
-                            color: "#22222a"
+                            color: theme.borderSubtle
                         }
 
                         // Message composer
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Math.min(140, Math.max(58, composer.implicitHeight + 24))
-                            color: "#111115"
+                            Layout.preferredHeight: Math.min(136, Math.max(60, composer.implicitHeight + 28))
+                            color: theme.elevated
 
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.leftMargin: 16
-                                anchors.rightMargin: 12
+                                anchors.rightMargin: 14
                                 anchors.topMargin: 10
                                 anchors.bottomMargin: 10
                                 spacing: 10
@@ -743,14 +1024,16 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     radius: theme.radius
-                                    color: "#1a1a21"
-                                    border.color: composer.activeFocus ? theme.accent : "#2a2a35"
+                                    color: theme.surface
+                                    border.color: composer.activeFocus ? theme.accent : theme.border
                                     border.width: 1
+
+                                    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
                                     ScrollView {
                                         anchors.fill: parent
-                                        anchors.leftMargin: 10
-                                        anchors.rightMargin: 10
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
                                         anchors.topMargin: 6
                                         anchors.bottomMargin: 6
                                         clip: true
@@ -760,19 +1043,27 @@ ApplicationWindow {
                                             width: parent.width
                                             background: null
                                             padding: 4
+                                            verticalAlignment: TextEdit.AlignVCenter
                                             wrapMode: TextArea.Wrap
-                                            color: "#f5f5f7"
+                                            color: theme.textPrimary
+                                            selectionColor: theme.accent
+                                            selectedTextColor: theme.accentForeground
+                                            font.family: theme.fontFamily
                                             font.pixelSize: 14
 
                                             Label {
                                                 anchors.left: parent.left
+                                                anchors.right: parent.right
                                                 anchors.leftMargin: 4
+                                                anchors.rightMargin: 4
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 visible: composer.text.length === 0
+                                                elide: Text.ElideRight
                                                 text: backend.canSendInActiveThread
-                                                      ? qsTr("Write a message… (Enter to send, Shift+Enter for new line)")
+                                                      ? qsTr("Message %1…").arg(backend.activeThreadTitle)
                                                       : qsTr("Connect your iPhone to reply…")
-                                                color: "#72727e"
+                                                color: theme.textMuted
+                                                font.family: theme.fontFamily
                                                 font.pixelSize: 13
                                             }
 
@@ -780,24 +1071,28 @@ ApplicationWindow {
                                                 if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) &&
                                                     !(event.modifiers & Qt.ShiftModifier)) {
                                                     event.accepted = true
-                                                    if (backend.sendText(composer.text))
+                                                    if (backend.sendText(composer.text)) {
                                                         composer.text = ""
+                                                        backend.setDraftForThread(backend.activeThreadKey, "")
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
 
-                                Button {
+                                ActionButton {
+                                    Layout.alignment: Qt.AlignBottom
                                     text: qsTr("Send")
-                                    highlighted: true
+                                    iconName: "send"
+                                    primary: true
+                                    buttonHeight: 40
                                     enabled: backend.canSendInActiveThread && composer.text.trim().length > 0
-                                    Material.roundedScale: theme.radius
-                                    Material.background: enabled ? theme.accent : "#23232c"
-                                    Material.foreground: enabled ? theme.accentForeground : "#6e6e7a"
                                     onClicked: {
-                                        if (backend.sendText(composer.text))
+                                        if (backend.sendText(composer.text)) {
                                             composer.text = ""
+                                            backend.setDraftForThread(backend.activeThreadKey, "")
+                                        }
                                     }
                                 }
                             }
@@ -809,13 +1104,13 @@ ApplicationWindow {
 
         SetupSheet {
             anchors.fill: parent
-            visible: win.setupVisible
+            open: win.setupVisible
             onClosed: win.setupVisible = false
         }
 
         NewChatSheet {
             anchors.fill: parent
-            visible: win.newChatVisible
+            open: win.newChatVisible
             onClosed: win.newChatVisible = false
             onConversationOpened: {
                 win.newChatVisible = false
@@ -825,8 +1120,80 @@ ApplicationWindow {
 
         HelpOverlay {
             anchors.fill: parent
-            visible: win.helpVisible
+            open: win.helpVisible
             onClosed: win.helpVisible = false
+        }
+
+        // Lightweight delete confirmation overlay
+        Item {
+            anchors.fill: parent
+            opacity: win.confirmDeleteKey.length > 0 ? 1.0 : 0.0
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+
+            Rectangle {
+                anchors.fill: parent
+                color: theme.isLight ? "#66000000" : "#b0000000"
+                MouseArea { anchors.fill: parent; onClicked: win.confirmDeleteKey = "" }
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 48, 360)
+                implicitHeight: delCol.implicitHeight + 36
+                radius: theme.radius
+                color: theme.elevated
+                border.color: theme.border
+                border.width: 1
+                scale: win.confirmDeleteKey.length > 0 ? 1.0 : 0.96
+                Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                MouseArea { anchors.fill: parent }
+
+                ColumnLayout {
+                    id: delCol
+                    anchors.fill: parent
+                    anchors.margins: 18
+                    spacing: 12
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Delete conversation?")
+                        font.pixelSize: 15
+                        font.weight: Font.DemiBold
+                        color: theme.textPrimary
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: qsTr("This removes the local message history from this computer. Messages on your iPhone are not affected.")
+                        font.pixelSize: 12
+                        color: theme.textSecondary
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Item { Layout.fillWidth: true }
+
+                        ActionButton {
+                            text: qsTr("Cancel")
+                            subtle: true
+                            onClicked: win.confirmDeleteKey = ""
+                        }
+
+                        ActionButton {
+                            text: qsTr("Delete")
+                            danger: true
+                            onClicked: {
+                                const k = win.confirmDeleteKey
+                                win.confirmDeleteKey = ""
+                                backend.deleteThread(k)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

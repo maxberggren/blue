@@ -1,8 +1,10 @@
 #include "backend.h"
 #include "blueztransport.h"
 
+#include <QClipboard>
 #include <QDateTime>
 #include <QDir>
+#include <QGuiApplication>
 #include <QLocale>
 #include <QStandardPaths>
 #include <QUuid>
@@ -170,6 +172,18 @@ QString Backend::activeThreadTitle() const {
     return m_activeThread ? m_activeThread->title : QString();
 }
 
+QString Backend::activeThreadInitials() const {
+    const QString t = activeThreadTitle().trimmed();
+    if (t.isEmpty())
+        return QStringLiteral("?");
+    const QStringList parts = t.split(' ', Qt::SkipEmptyParts);
+    if (parts.size() >= 2 && parts[0][0].isLetter() && parts[1][0].isLetter())
+        return (QString(parts[0][0]) + QString(parts[1][0])).toUpper();
+    if (t[0].isLetterOrNumber())
+        return t.left(2).toUpper();
+    return QStringLiteral("#");
+}
+
 QString Backend::activeThreadSubtitle() const {
     if (!m_activeThread)
         return {};
@@ -308,35 +322,86 @@ void Backend::selectPrevThread() {
 }
 
 void Backend::markActiveRead() {
-    if (m_activeThreadKey.isEmpty())
+    markThreadRead(m_activeThreadKey);
+}
+
+void Backend::markThreadRead(const QString &threadKey) {
+    if (threadKey.isEmpty())
         return;
-    const QStringList handles = m_store.markThreadRead(m_activeThreadKey);
+    const QStringList handles = m_store.markThreadRead(threadKey);
     if (!m_demoMode && m_transport) {
         for (const QString &h : handles)
             m_transport->markMessageRead(h);
     }
     reloadThreads();
-    reloadActiveMessages();
+    if (threadKey == m_activeThreadKey)
+        reloadActiveMessages();
 }
 
 void Backend::togglePinActive() {
-    if (m_activeThreadKey.isEmpty())
+    togglePinThread(m_activeThreadKey);
+}
+
+void Backend::togglePinThread(const QString &threadKey) {
+    if (threadKey.isEmpty())
         return;
-    m_store.toggleThreadPinned(m_activeThreadKey);
+    m_store.toggleThreadPinned(threadKey);
     reloadThreads();
 }
 
 void Backend::deleteActiveThread() {
-    if (m_activeThreadKey.isEmpty())
+    deleteThread(m_activeThreadKey);
+}
+
+void Backend::deleteThread(const QString &threadKey) {
+    if (threadKey.isEmpty())
         return;
-    m_store.deleteThread(m_activeThreadKey);
-    m_activeThreadKey.clear();
-    m_activeThread.reset();
+    m_drafts.remove(threadKey);
+    m_store.deleteThread(threadKey);
+    if (threadKey == m_activeThreadKey) {
+        m_activeThreadKey.clear();
+        m_activeThread.reset();
+    }
     reloadThreads();
-    if (!m_threadsModel.threads().isEmpty())
-        selectThread(m_threadsModel.threads().first().threadKey);
+    if (m_activeThreadKey.isEmpty()) {
+        if (!m_threadsModel.threads().isEmpty())
+            selectThread(m_threadsModel.threads().first().threadKey);
+        else
+            reloadActiveMessages();
+    }
+}
+
+bool Backend::retryMessage(qint64 messageId, const QString &body) {
+    if (messageId <= 0 || body.trimmed().isEmpty() || !m_activeThread || !canSendInActiveThread())
+        return false;
+    m_store.updateMessageStatus(messageId, m_demoMode ? QStringLiteral("sent") : QStringLiteral("sending"));
+    reloadActiveMessages();
+    if (!m_demoMode && m_transport) {
+        const QString reqId = QUuid::createUuid().toString(QUuid::Id128);
+        m_pendingSends.insert(reqId, messageId);
+        m_transport->sendMessage(reqId, m_activeThread->replyAddresses, body.trimmed());
+    }
+    return true;
+}
+
+void Backend::copyText(const QString &text) {
+    if (auto *cb = QGuiApplication::clipboard()) {
+        cb->setText(text);
+        setNotice(tr("Copied to clipboard"), 2200);
+    }
+}
+
+QString Backend::draftForThread(const QString &threadKey) const {
+    return m_drafts.value(threadKey);
+}
+
+void Backend::setDraftForThread(const QString &threadKey, const QString &text) {
+    if (threadKey.isEmpty())
+        return;
+    if (text.isEmpty())
+        m_drafts.remove(threadKey);
     else
-        reloadActiveMessages();
+        m_drafts.insert(threadKey, text);
 }
 
 QString Backend::startConversation(const QString &address, const QString &displayName) {

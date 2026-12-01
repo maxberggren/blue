@@ -5,11 +5,16 @@ import QtQuick.Layouts
 
 Item {
     id: sheet
+    property bool open: false
     signal closed()
+
+    opacity: open ? 1.0 : 0.0
+    visible: opacity > 0.01
+    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
     Rectangle {
         anchors.fill: parent
-        color: "#b8000000"
+        color: theme.isLight ? "#66000000" : "#b0000000"
 
         MouseArea {
             anchors.fill: parent
@@ -20,11 +25,14 @@ Item {
     Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - 48, 600)
-        height: Math.min(parent.height - 48, 560)
+        height: Math.min(parent.height - 48, 590)
         radius: theme.radius
-        color: "#15151a"
-        border.color: "#2b2b36"
+        color: theme.elevated
+        border.color: theme.border
         border.width: 1
+        scale: sheet.open ? 1.0 : 0.96
+
+        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
         MouseArea { anchors.fill: parent }
 
@@ -35,25 +43,38 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
+                spacing: 10
+
+                Image {
+                    Layout.preferredWidth: 18
+                    Layout.preferredHeight: 18
+                    fillMode: Image.PreserveAspectFit
+                    sourceSize.width: 36
+                    sourceSize.height: 36
+                    smooth: true
+                    source: "image://icon/bluetooth/" + theme.hex(theme.accent)
+                }
 
                 Label {
                     Layout.fillWidth: true
                     text: qsTr("iPhone & Bluetooth Setup")
-                    font.pixelSize: 18
+                    font.pixelSize: 17
                     font.weight: Font.DemiBold
-                    color: "#f5f5f7"
+                    color: theme.textPrimary
                 }
 
-                ToolButton {
-                    text: "×"
+                IconButton {
+                    iconName: "close"
                     onClicked: sheet.closed()
                 }
             }
 
-            // Live link status pills
-            Flow {
+            // Crisp 3x2 grid of Bluetooth/iOS profile pills (zero orphan rows)
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                columns: 3
+                columnSpacing: 8
+                rowSpacing: 8
 
                 Repeater {
                     model: [
@@ -67,42 +88,46 @@ Item {
 
                     delegate: Rectangle {
                         required property var modelData
-                        implicitWidth: pillRow.implicitWidth + 16
-                        implicitHeight: 26
-                        radius: Math.min(4, theme.radius)
-                        color: modelData.ok ? "#142a1d" : "#22222b"
-                        border.color: modelData.ok ? "#2e6f44" : "#323240"
+                        Layout.fillWidth: true
+                        implicitHeight: 28
+                        radius: theme.smallRadius
+                        color: theme.surface
+                        border.color: modelData.ok ? theme.border : theme.borderSubtle
                         border.width: 1
 
                         RowLayout {
-                            id: pillRow
-                            anchors.centerIn: parent
-                            spacing: 6
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 7
 
                             Rectangle {
                                 width: 7
                                 height: 7
                                 radius: 3.5
-                                color: modelData.ok ? "#30D158" : "#6e6e7a"
+                                color: modelData.ok ? theme.success : theme.textMuted
                             }
 
                             Label {
+                                Layout.fillWidth: true
                                 text: modelData.label
+                                elide: Text.ElideRight
                                 font.pixelSize: 11
-                                color: modelData.ok ? "#b8f5cb" : "#a0a0ae"
+                                font.weight: modelData.ok ? Font.Medium : Font.Normal
+                                color: modelData.ok ? theme.textPrimary : theme.textSecondary
                             }
                         }
                     }
                 }
             }
 
-            // Live passkey confirmation prompt when pairing an iPhone
+            // Live 6-digit passkey confirmation banner
             Rectangle {
                 Layout.fillWidth: true
                 visible: backend.pairingPasskey.length > 0
                 implicitHeight: pairRow.implicitHeight + 20
-                radius: Math.min(4, theme.radius)
-                color: "#1b2433"
+                radius: theme.smallRadius
+                color: theme.accentSubtle
                 border.color: theme.accent
                 border.width: 1
 
@@ -121,74 +146,61 @@ Item {
                             text: qsTr("Confirm Bluetooth pairing with %1").arg(backend.pairingDeviceName)
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
-                            color: "#f5f5f7"
+                            color: theme.textPrimary
                         }
 
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("Verify code %1 matches your iPhone").arg(backend.pairingPasskey)
                             font.pixelSize: 14
-                            font.family: "monospace"
+                            font.family: theme.monoFontFamily
                             font.weight: Font.Bold
                             color: theme.accent
                         }
                     }
 
-                    Button {
+                    ActionButton {
                         text: qsTr("Cancel")
-                        flat: true
+                        subtle: true
                         onClicked: backend.confirmPairing(false)
                     }
 
-                    Button {
+                    ActionButton {
                         text: qsTr("Confirm")
-                        implicitHeight: 34
-                        leftPadding: 14
-                        rightPadding: 14
-                        contentItem: Label {
-                            text: parent.text
-                            color: theme.accentForeground
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        background: Rectangle {
-                            radius: Math.min(4, theme.radius)
-                            color: theme.accent
-                        }
+                        primary: true
                         onClicked: backend.confirmPairing(true)
                     }
                 }
             }
 
-            // iPhone settings checklist
+            // iPhone checklist
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: guideCol.implicitHeight + 18
-                radius: Math.min(4, theme.radius)
-                color: "#1b1b23"
-                border.color: "#2b2b36"
+                radius: theme.smallRadius
+                color: theme.surface
+                border.color: theme.borderSubtle
+                border.width: 1
 
                 ColumnLayout {
                     id: guideCol
                     anchors.fill: parent
-                    anchors.margins: 9
+                    anchors.margins: 10
                     spacing: 4
 
                     Label {
                         text: qsTr("On your iPhone")
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
-                        color: "#f5f5f7"
+                        color: theme.textPrimary
                     }
 
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: qsTr("1. Pair or connect your iPhone below (click Connect to initiate pairing from Linux).\n2. On iPhone open Settings → Bluetooth → (i) next to this computer.\n3. Turn on Show Notifications and Sync Contacts.")
+                        text: qsTr("1. Open Settings → Bluetooth on your iPhone, then click Connect below.\n2. Tap (i) next to this computer under My Devices.\n3. Enable Show Notifications and Sync Contacts (All Contacts).")
                         font.pixelSize: 12
-                        color: "#a8a8b6"
+                        color: theme.textSecondary
                     }
                 }
             }
@@ -201,70 +213,42 @@ Item {
                 Label {
                     Layout.fillWidth: true
                     text: qsTr("Bluetooth Devices")
-                    font.pixelSize: 13
+                    font.pixelSize: 12
                     font.weight: Font.DemiBold
-                    color: "#dcdce6"
+                    font.letterSpacing: 0.4
+                    color: theme.textSecondary
                 }
 
-                Button {
+                ActionButton {
                     text: backend.scanning ? qsTr("Stop scan") : qsTr("Scan")
-                    flat: true
-                    Material.roundedScale: Math.min(4, theme.radius)
+                    iconName: "bluetooth"
+                    buttonHeight: 28
                     onClicked: backend.toggleScanning()
                 }
 
-                Button {
+                ActionButton {
                     text: qsTr("Refresh")
-                    flat: true
-                    Material.roundedScale: Math.min(4, theme.radius)
+                    iconName: "refresh"
+                    buttonHeight: 28
                     onClicked: backend.refreshDevices()
                 }
             }
 
-            // Filter discovered Bluetooth devices
-            Item {
+            FilterInput {
                 Layout.fillWidth: true
-                implicitHeight: 34
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Math.min(4, theme.radius)
-                    color: "#1c1c22"
-                    border.color: deviceFilter.activeFocus ? theme.accent : "#292933"
-                    border.width: 1
-                }
-
-                TextInput {
-                    id: deviceFilter
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    verticalAlignment: TextInput.AlignVCenter
-                    color: "#f5f5f7"
-                    selectionColor: theme.accent
-                    selectedTextColor: theme.accentForeground
-                    font.pixelSize: 13
-                    clip: true
-                    text: backend.deviceSearchQuery
-                    onTextChanged: backend.deviceSearchQuery = text
-
-                    Label {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: deviceFilter.text.length === 0
-                        text: qsTr("Filter devices (e.g. iPhone)…")
-                        color: "#72727e"
-                        font.pixelSize: 12
-                    }
-                }
+                placeholderText: qsTr("Filter devices (e.g. iPhone)…")
+                text: backend.deviceSearchQuery
+                onTextChanged: backend.deviceSearchQuery = text
             }
 
             // Bluetooth devices list
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: Math.min(4, theme.radius)
-                color: "#101014"
-                border.color: "#252530"
+                radius: theme.smallRadius
+                color: theme.sidebar
+                border.color: theme.borderSubtle
+                border.width: 1
 
                 ListView {
                     id: devList
@@ -273,26 +257,41 @@ Item {
                     clip: true
                     model: backend.devices
                     spacing: 4
+                    ScrollBar.vertical: ThinScrollBar {}
 
                     delegate: Rectangle {
                         required property string address
                         required property string name
                         required property bool paired
                         required property bool connected
+                        required property bool isApple
                         required property bool isSelected
 
                         width: devList.width
                         height: 54
-                        radius: Math.min(4, theme.radius)
-                        color: isSelected ? "#202330" : "#16161c"
-                        border.color: isSelected ? theme.accent : "#23232e"
+                        radius: theme.smallRadius
+                        color: isSelected ? theme.selection : theme.surface
+                        border.color: isSelected ? theme.accent : theme.borderSubtle
                         border.width: 1
+
+                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 12
                             anchors.rightMargin: 10
                             spacing: 10
+
+                            Image {
+                                Layout.preferredWidth: 16
+                                Layout.preferredHeight: 16
+                                fillMode: Image.PreserveAspectFit
+                                sourceSize.width: 32
+                                sourceSize.height: 32
+                                smooth: true
+                                source: "image://icon/" + (isApple ? "phone" : "bluetooth") + "/" +
+                                        theme.hex(isSelected ? theme.accent : theme.textSecondary)
+                            }
 
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -304,7 +303,7 @@ Item {
                                     elide: Text.ElideRight
                                     font.pixelSize: 13
                                     font.weight: Font.Medium
-                                    color: "#f5f5f7"
+                                    color: theme.textPrimary
                                 }
 
                                 Label {
@@ -315,30 +314,15 @@ Item {
                                             : qsTr("Not paired"))
                                     elide: Text.ElideRight
                                     font.pixelSize: 11
-                                    color: "#888896"
+                                    font.family: theme.monoFontFamily
+                                    color: theme.textMuted
                                 }
                             }
 
-                            Button {
-                                Layout.fillWidth: false
-                                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                                implicitHeight: 34
-                                leftPadding: 14
-                                rightPadding: 14
-                                text: isSelected ? qsTr("Reconnect") : qsTr("Use iPhone")
-                                contentItem: Label {
-                                    text: parent.text
-                                    color: isSelected ? "#e6e6f0" : theme.accentForeground
-                                    font.pixelSize: 12
-                                    font.weight: Font.DemiBold
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-                                background: Rectangle {
-                                    radius: Math.min(4, theme.radius)
-                                    color: isSelected ? "#262632" : theme.accent
-                                    border.color: isSelected ? "#3a3a4a" : "transparent"
-                                }
+                            ActionButton {
+                                text: isSelected ? qsTr("Reconnect") : qsTr("Connect")
+                                primary: !isSelected && isApple
+                                buttonHeight: 32
                                 onClicked: backend.chooseDevice(address, name)
                             }
                         }
@@ -346,15 +330,18 @@ Item {
 
                     Label {
                         anchors.centerIn: parent
+                        width: parent.width - 32
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
                         visible: devList.count === 0
                         text: qsTr("No Bluetooth devices found. Click Scan to discover your iPhone.")
-                        color: "#7f7f8c"
+                        color: theme.textMuted
                         font.pixelSize: 12
                     }
                 }
             }
 
-            // Bottom controls
+            // Bottom bar
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
@@ -362,43 +349,29 @@ Item {
                 CheckBox {
                     text: qsTr("Desktop notifications")
                     checked: backend.notificationsEnabled
+                    font.pixelSize: 12
                     onToggled: backend.notificationsEnabled = checked
                 }
 
                 Item { Layout.fillWidth: true }
 
-                Button {
+                ActionButton {
                     text: qsTr("Sync contacts")
+                    iconName: "refresh"
                     enabled: backend.pbapConnected
-                    Material.roundedScale: Math.min(4, theme.radius)
                     onClicked: backend.syncContacts()
                 }
 
-                Button {
+                ActionButton {
                     text: qsTr("Forget phone")
                     visible: backend.targetAddress.length > 0
-                    flat: true
-                    Material.roundedScale: Math.min(4, theme.radius)
+                    danger: true
                     onClicked: backend.forgetDevice()
                 }
 
-                Button {
+                ActionButton {
                     text: qsTr("Done")
-                    implicitHeight: 34
-                    leftPadding: 16
-                    rightPadding: 16
-                    contentItem: Label {
-                        text: parent.text
-                        color: theme.accentForeground
-                        font.pixelSize: 12
-                        font.weight: Font.DemiBold
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: Math.min(4, theme.radius)
-                        color: theme.accent
-                    }
+                    primary: true
                     onClicked: sheet.closed()
                 }
             }

@@ -1,4 +1,4 @@
-QT += core gui qml quick quickcontrols2 dbus
+QT += core gui qml quick quickcontrols2 dbus svg
 
 CONFIG += c++20 release
 TARGET = blue
@@ -13,6 +13,7 @@ DEPENDPATH += src
 HEADERS += \
     src/backend.h \
     src/blueztransport.h \
+    src/iconprovider.h \
     src/models.h \
     src/protocol.h \
     src/store.h \
@@ -23,6 +24,7 @@ HEADERS += \
 SOURCES += \
     src/backend.cpp \
     src/blueztransport.cpp \
+    src/iconprovider.cpp \
     src/main.cpp \
     src/models.cpp \
     src/protocol.cpp \

@@ -96,6 +96,72 @@ Item {
                 }
             }
 
+            // Live passkey confirmation prompt when pairing an iPhone
+            Rectangle {
+                Layout.fillWidth: true
+                visible: backend.pairingPasskey.length > 0
+                implicitHeight: pairRow.implicitHeight + 20
+                radius: Math.min(4, theme.radius)
+                color: "#1b2433"
+                border.color: theme.accent
+                border.width: 1
+
+                RowLayout {
+                    id: pairRow
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 12
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Confirm Bluetooth pairing with %1").arg(backend.pairingDeviceName)
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            color: "#f5f5f7"
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Verify code %1 matches your iPhone").arg(backend.pairingPasskey)
+                            font.pixelSize: 14
+                            font.family: "monospace"
+                            font.weight: Font.Bold
+                            color: theme.accent
+                        }
+                    }
+
+                    Button {
+                        text: qsTr("Cancel")
+                        flat: true
+                        onClicked: backend.confirmPairing(false)
+                    }
+
+                    Button {
+                        text: qsTr("Confirm")
+                        implicitHeight: 34
+                        leftPadding: 14
+                        rightPadding: 14
+                        contentItem: Label {
+                            text: parent.text
+                            color: theme.accentForeground
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: Math.min(4, theme.radius)
+                            color: theme.accent
+                        }
+                        onClicked: backend.confirmPairing(true)
+                    }
+                }
+            }
+
             // iPhone settings checklist
             Rectangle {
                 Layout.fillWidth: true

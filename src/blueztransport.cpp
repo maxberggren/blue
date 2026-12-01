@@ -168,6 +168,7 @@ void BluezTransport::stop() {
     m_sendTimeout.stop();
     m_pbapGraceTimer.stop();
     m_mapContactGraceTimer.stop();
+    unregisterPairingAgent();
     setScanning(false);
     closeMapSession();
     closePbapSession();
@@ -401,6 +402,88 @@ void BluezTransport::setScanning(bool enabled) {
     QDBusConnection::systemBus().asyncCall(msg);
 }
 
+void BluezTransport::registerPairingAgent() {
+    if (!m_status.bluetoothAvailable || m_agentRegistered)
+        return;
+    auto sys = QDBusConnection::systemBus();
+    const QString agentPath = QStringLiteral("/org/blue/agent");
+    if (!sys.registerObject(agentPath, this, QDBusConnection::ExportScriptableSlots))
+        return;
+
+    QDBusMessage reg = QDBusMessage::createMethodCall(
+        kBluezService, "/org/bluez", "org.bluez.AgentManager1", "RegisterAgent");
+    reg << QVariant::fromValue(QDBusObjectPath(agentPath)) << QStringLiteral("DisplayYesNo");
+    sys.call(reg);
+
+    QDBusMessage def = QDBusMessage::createMethodCall(
+        kBluezService, "/org/bluez", "org.bluez.AgentManager1", "RequestDefaultAgent");
+    def << QVariant::fromValue(QDBusObjectPath(agentPath));
+    sys.asyncCall(def);
+    m_agentRegistered = true;
+}
+
+void BluezTransport::unregisterPairingAgent() {
+    if (m_hasPendingPairing)
+        respondToPairing(false);
+    if (!m_agentRegistered)
+        return;
+    auto sys = QDBusConnection::systemBus();
+    const QString agentPath = QStringLiteral("/org/blue/agent");
+    QDBusMessage unreg = QDBusMessage::createMethodCall(
+        kBluezService, "/org/bluez", "org.bluez.AgentManager1", "UnregisterAgent");
+    unreg << QVariant::fromValue(QDBusObjectPath(agentPath));
+    sys.asyncCall(unreg);
+    sys.unregisterObject(agentPath);
+    m_agentRegistered = false;
+}
+
+void BluezTransport::Release() {
+    m_agentRegistered = false;
+    m_hasPendingPairing = false;
+    emit pairingPromptChanged({}, {});
+}
+
+void BluezTransport::RequestConfirmation(const QDBusObjectPath &device, quint32 passkey) {
+    setDelayedReply(true);
+    m_pendingPairingReply = message();
+    m_hasPendingPairing = true;
+    const QString name = m_deviceByPath.contains(device.path())
+                             ? m_deviceByPath.value(device.path()).name
+                             : device.path();
+    const QString code = QStringLiteral("%1").arg(passkey, 6, 10, QLatin1Char('0'));
+    emit pairingPromptChanged(name, code);
+}
+
+void BluezTransport::RequestAuthorization(const QDBusObjectPath &device) {
+    const QString targetPath = devicePathForAddress(m_status.targetAddress);
+    if (device.path() != targetPath)
+        sendErrorReply(QStringLiteral("org.bluez.Error.Rejected"), QStringLiteral("Unexpected device"));
+}
+
+void BluezTransport::AuthorizeService(const QDBusObjectPath &device, const QString &) {
+    const QString targetPath = devicePathForAddress(m_status.targetAddress);
+    if (device.path() != targetPath)
+        sendErrorReply(QStringLiteral("org.bluez.Error.Rejected"), QStringLiteral("Unexpected device"));
+}
+
+void BluezTransport::Cancel() {
+    m_hasPendingPairing = false;
+    emit pairingPromptChanged({}, {});
+}
+
+void BluezTransport::respondToPairing(bool accept) {
+    if (!m_hasPendingPairing)
+        return;
+    m_hasPendingPairing = false;
+    auto sys = QDBusConnection::systemBus();
+    if (accept)
+        sys.send(m_pendingPairingReply.createReply());
+    else
+        sys.send(m_pendingPairingReply.createErrorReply(
+            QStringLiteral("org.bluez.Error.Rejected"), QStringLiteral("User rejected passkey")));
+    emit pairingPromptChanged({}, {});
+}
+
 void BluezTransport::connectDevice(const QString &address) {
     const QString path = devicePathForAddress(address);
     if (path.isEmpty()) {
@@ -408,8 +491,16 @@ void BluezTransport::connectDevice(const QString &address) {
         return;
     }
 
-    // Connect-first lets iOS initiate authentication as link central so one
-    // pairing covers both BR/EDR (MAP/PBAP) and LE (ANCS).
+    // Ensure the adapter is pairable and our DisplayYesNo agent is registered so
+    // iOS can initiate cross-transport pairing over Connect-first.
+    registerPairingAgent();
+    if (!m_adapterPath.isEmpty()) {
+        QDBusMessage pairable = QDBusMessage::createMethodCall(kBluezService, m_adapterPath, kPropertiesIface, "Set");
+        pairable << QStringLiteral("org.bluez.Adapter1") << QStringLiteral("Pairable")
+                 << QVariant::fromValue(QDBusVariant(true));
+        QDBusConnection::systemBus().asyncCall(pairable);
+    }
+
     QDBusMessage trust = QDBusMessage::createMethodCall(kBluezService, path, kPropertiesIface, "Set");
     trust << QStringLiteral("org.bluez.Device1") << QStringLiteral("Trusted") << QVariant::fromValue(QDBusVariant(true));
     QDBusConnection::systemBus().asyncCall(trust);

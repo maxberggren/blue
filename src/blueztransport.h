@@ -4,6 +4,7 @@
 
 #include <QDBusConnection>
 #include <QDBusContext>
+#include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusServiceWatcher>
 #include <QHash>
@@ -18,6 +19,7 @@ using DBusManagedObjectMap = QMap<QDBusObjectPath, DBusInterfaceMap>;
 
 class BluezTransport : public Transport, protected QDBusContext {
     Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.bluez.Agent1")
 
 public:
     explicit BluezTransport(QObject *parent = nullptr);
@@ -33,11 +35,20 @@ public:
     void refreshDevices() override;
     void setScanning(bool enabled) override;
     void connectDevice(const QString &address) override;
+    void respondToPairing(bool accept) override;
     void syncContacts() override;
     void syncInbox() override;
     void sendMessage(const QString &requestId, const QStringList &recipients, const QString &body) override;
     void markMessageRead(const QString &mapHandle) override;
     void showDesktopNotification(const QString &title, const QString &body, const QString &threadKey) override;
+
+public slots:
+    // org.bluez.Agent1 callbacks (exported at /org/blue/agent during pairing).
+    Q_SCRIPTABLE void Release();
+    Q_SCRIPTABLE void RequestConfirmation(const QDBusObjectPath &device, quint32 passkey);
+    Q_SCRIPTABLE void RequestAuthorization(const QDBusObjectPath &device);
+    Q_SCRIPTABLE void AuthorizeService(const QDBusObjectPath &device, const QString &uuid);
+    Q_SCRIPTABLE void Cancel();
 
 private slots:
     void onBluezInterfacesAdded(const QDBusObjectPath &path, const blue::DBusInterfaceMap &interfaces);
@@ -61,6 +72,8 @@ private:
     };
 
     void updateDiagnostic();
+    void registerPairingAgent();
+    void unregisterPairingAgent();
     void checkObexAvailability();
     void parseManagedObjects(const DBusManagedObjectMap &objects);
     void rebuildDeviceList();
@@ -132,6 +145,10 @@ private:
     QDBusServiceWatcher m_obexWatcher;
     QTimer m_reconnectTimer;
     QTimer m_mapContactGraceTimer;
+
+    bool m_agentRegistered = false;
+    bool m_hasPendingPairing = false;
+    QDBusMessage m_pendingPairingReply;
 };
 
 } // namespace blue

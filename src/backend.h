@@ -50,6 +50,8 @@ class Backend : public QObject {
     Q_PROPERTY(int contactCount READ contactCount NOTIFY dataChanged)
     Q_PROPERTY(bool notificationsEnabled READ notificationsEnabled WRITE setNotificationsEnabled NOTIFY settingsChanged)
     Q_PROPERTY(QString noticeText READ noticeText NOTIFY noticeChanged)
+    Q_PROPERTY(QString pairingDeviceName READ pairingDeviceName NOTIFY pairingPromptChanged)
+    Q_PROPERTY(QString pairingPasskey READ pairingPasskey NOTIFY pairingPromptChanged)
     Q_PROPERTY(bool demoMode READ demoMode NOTIFY statusChanged)
 
 public:
@@ -105,6 +107,8 @@ public:
     void setNotificationsEnabled(bool enabled);
 
     QString noticeText() const { return m_noticeText; }
+    QString pairingDeviceName() const { return m_pairingDeviceName; }
+    QString pairingPasskey() const { return m_pairingPasskey; }
     bool demoMode() const { return m_demoMode; }
 
     Q_INVOKABLE void selectThread(const QString &threadKey);
@@ -119,6 +123,7 @@ public:
     Q_INVOKABLE bool confirmGroupRoster(const QString &recipientsCsv);
 
     Q_INVOKABLE void chooseDevice(const QString &address, const QString &name);
+    Q_INVOKABLE void confirmPairing(bool accept);
     Q_INVOKABLE void forgetDevice();
     Q_INVOKABLE void refreshDevices();
     Q_INVOKABLE void toggleScanning();
@@ -138,6 +143,7 @@ signals:
     void dataChanged();
     void settingsChanged();
     void noticeChanged();
+    void pairingPromptChanged();
 
 private:
     TransportStatus currentStatus() const;
@@ -171,6 +177,8 @@ private:
     bool m_notificationsEnabled = true;
     bool m_windowFocused = true;
     QString m_noticeText;
+    QString m_pairingDeviceName;
+    QString m_pairingPasskey;
     QTimer m_noticeTimer;
 
     QHash<QString, qint64> m_pendingSends; // requestId -> messageId

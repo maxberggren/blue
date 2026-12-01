@@ -44,6 +44,7 @@ public:
     void refreshDevices() override {}
     void setScanning(bool enabled) override { m_status.scanning = enabled; emit statusChanged(); }
     void connectDevice(const QString &) override {}
+    void respondToPairing(bool) override {}
     void syncContacts() override {}
     void syncInbox() override {}
     void sendMessage(const QString &requestId, const QStringList &recipients, const QString &body) override {

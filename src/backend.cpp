@@ -45,6 +45,11 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     connect(m_transport, &Transport::ancsNotificationReceived, this, &Backend::onAncsNotification);
     connect(m_transport, &Transport::contactsSynced, this, &Backend::onContactsSynced);
     connect(m_transport, &Transport::sendFinished, this, &Backend::onSendFinished);
+    connect(m_transport, &Transport::pairingPromptChanged, this, [this](const QString &name, const QString &passkey) {
+        m_pairingDeviceName = name;
+        m_pairingPasskey = passkey;
+        emit pairingPromptChanged();
+    });
     connect(m_transport, &Transport::notice, this, [this](const QString &msg) { setNotice(msg); });
 
     m_noticeTimer.setSingleShot(true);
@@ -403,6 +408,11 @@ void Backend::chooseDevice(const QString &address, const QString &name) {
         m_devicesModel.setDevices(m_transport->devices(), cleanAddr);
     }
     emit statusChanged();
+}
+
+void Backend::confirmPairing(bool accept) {
+    if (m_transport)
+        m_transport->respondToPairing(accept);
 }
 
 void Backend::forgetDevice() {

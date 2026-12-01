@@ -64,6 +64,7 @@ public:
     virtual void refreshDevices() = 0;
     virtual void setScanning(bool enabled) = 0;
     virtual void connectDevice(const QString &address) = 0;
+    virtual void respondToPairing(bool accept) = 0;
     virtual void syncContacts() = 0;
     virtual void syncInbox() = 0;
     virtual void sendMessage(const QString &requestId, const QStringList &recipients, const QString &body) = 0;
@@ -79,6 +80,7 @@ signals:
     void contactsSynced(const QVector<blue::ContactRecord> &contacts);
     void sendFinished(const QString &requestId, const QString &outcome, const QString &error);
     // outcome: "sent", "uncertain", "failed"
+    void pairingPromptChanged(const QString &deviceName, const QString &passkey);
     void notice(const QString &text);
 };
 

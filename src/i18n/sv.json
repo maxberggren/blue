@@ -79,5 +79,9 @@
   "Connected (MAP) · %1": "Ansluten (MAP) · %1",
   "Group chat · Confirm recipients before replying": "Gruppchatt · Bekräfta mottagare innan svar",
   "Group · %1": "Grupp · %1",
-  "Reply to %1": "Svara till %1"
+  "Reply to %1": "Svara till %1",
+  "Confirm Bluetooth pairing with %1": "Bekräfta Bluetooth-parkoppling med %1",
+  "Verify code %1 matches your iPhone": "Kontrollera att koden %1 stämmer med din iPhone",
+  "Cancel": "Avbryt",
+  "Confirm": "Bekräfta"
 }

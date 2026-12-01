@@ -1,0 +1,35 @@
+#!/bin/sh
+# Configures BlueZ for iOS MAP/PBAP/ANCS pairing, installs blue + bluez-obex,
+# and starts obex.service. Run once before pairing your iPhone.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+
+echo "1/3 Installing blue (and bluez-obex dependency)..."
+"$ROOT/bin/install"
+
+echo "2/3 Enabling user Bluetooth OBEX service..."
+systemctl --user enable --now obex.service
+
+echo "3/3 Configuring BlueZ adapter class (0x240408) & Experimental=true for iOS permissions..."
+sudo python3 - <<'PY'
+from pathlib import Path
+import re
+
+path = Path("/etc/bluetooth/main.conf")
+text = path.read_text()
+
+def set_key(src: str, key: str, value: str) -> str:
+    pattern = re.compile(rf"^[#\s]*{re.escape(key)}\s*=.*$", re.MULTILINE)
+    replacement = f"{key} = {value}"
+    if pattern.search(src):
+        return pattern.sub(replacement, src, count=1)
+    return src.replace("[General]\n", f"[General]\n{replacement}\n", 1)
+
+text = set_key(text, "Class", "0x240408")
+text = set_key(text, "Experimental", "true")
+path.write_text(text)
+PY
+
+sudo systemctl restart bluetooth.service
+echo "Done. Launch 'blue', press S, click Scan, and select your iPhone."

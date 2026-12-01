@@ -915,15 +915,7 @@ ApplicationWindow {
                                 IconButton {
                                     iconName: backend.activeThreadPinned ? "star-filled" : "star"
                                     active: backend.activeThreadPinned
-                                    tooltip: backend.activeThreadPinned ? qsTr("Unpin conversation") : qsTr("Pin conversation")
                                     onClicked: backend.togglePinActive()
-                                }
-
-                                IconButton {
-                                    iconName: "refresh"
-                                    spinning: win.syncingSpin
-                                    tooltip: qsTr("Sync inbox & contacts (Ctrl+R)")
-                                    onClicked: win.triggerSync()
                                 }
                             }
 

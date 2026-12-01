@@ -788,63 +788,29 @@ ApplicationWindow {
                         anchors.fill: parent
                         spacing: 0
 
-                        // Sidebar header (fixed 60px to align with conversation header, zero vertical jump)
+                        // Sidebar header: single 60px row (Search + Plus + Sidebar toggle), aligned with conversation header
                         Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 60
                             clip: true
 
-                            ColumnLayout {
-                                anchors.left: parent.left
-                                anchors.leftMargin: 14
+                            FilterInput {
+                                id: searchField
+                                x: 10
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: Math.max(0, sidebar.expandedWidth - 14 - 84)
-                                spacing: 2
+                                width: Math.max(0, sidebar.expandedWidth - 10 - 80)
+                                height: 34
                                 opacity: sidebar.expandedOpacity
                                 visible: opacity > 0.01
-                                transform: Translate { x: -8 * sidebar.collapseProgress }
-
-                                Label {
-                                    text: qsTr("Messages")
-                                    font.pixelSize: 16
-                                    font.weight: Font.DemiBold
-                                    color: theme.textPrimary
-                                }
-
-                                RowLayout {
-                                    spacing: 6
-
-                                    Rectangle {
-                                        id: statusDot
-                                        width: 7
-                                        height: 7
-                                        radius: 3.5
-                                        color: backend.mapConnected ? theme.success
-                                             : backend.classicConnected ? theme.warning
-                                             : theme.textMuted
-
-                                        SequentialAnimation on opacity {
-                                            running: (backend.classicConnected && !backend.mapConnected) || backend.scanning
-                                            loops: Animation.Infinite
-                                            NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
-                                            NumberAnimation { to: 1.0; duration: 700; easing.type: Easing.InOutSine }
-                                            onRunningChanged: if (!running) statusDot.opacity = 1.0
-                                        }
-                                    }
-
-                                    Label {
-                                        Layout.fillWidth: true
-                                        text: backend.statusSummary
-                                        elide: Text.ElideRight
-                                        font.pixelSize: 11
-                                        color: theme.textSecondary
-                                    }
-                                }
+                                enabled: !backend.sidebarCollapsed
+                                placeholderText: qsTr("Search…")
+                                text: backend.searchQuery
+                                onTextChanged: backend.searchQuery = text
                             }
 
                             IconButton {
                                 anchors.right: sidebarToggleBtn.left
-                                anchors.rightMargin: 4
+                                anchors.rightMargin: 2
                                 anchors.verticalCenter: parent.verticalCenter
                                 opacity: sidebar.expandedOpacity
                                 visible: opacity > 0.01
@@ -861,27 +827,6 @@ ApplicationWindow {
                                 iconName: "sidebar"
                                 active: backend.sidebarCollapsed
                                 onClicked: backend.sidebarCollapsed = !backend.sidebarCollapsed
-                            }
-                        }
-
-                        // Search box (smoothly collapses 46px -> 0px without squishing inner text)
-                        Item {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: Math.round(46 * (1.0 - sidebar.collapseProgress))
-                            visible: Layout.preferredHeight > 0
-                            clip: true
-
-                            FilterInput {
-                                id: searchField
-                                x: 12
-                                y: 0
-                                width: Math.max(0, sidebar.expandedWidth - 24)
-                                height: 36
-                                opacity: sidebar.expandedOpacity
-                                enabled: !backend.sidebarCollapsed
-                                placeholderText: qsTr("Search conversations…")
-                                text: backend.searchQuery
-                                onTextChanged: backend.searchQuery = text
                             }
                         }
 
@@ -1128,23 +1073,40 @@ ApplicationWindow {
                             Layout.preferredHeight: 40
                             clip: true
 
-                            Label {
+                            RowLayout {
                                 anchors.left: parent.left
                                 anchors.leftMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: Math.max(0, sidebar.expandedWidth - 12 - 76)
-                                elide: Text.ElideRight
+                                spacing: 6
                                 opacity: sidebar.expandedOpacity
                                 visible: opacity > 0.01
-                                text: {
-                                    const _lang = translator.language
-                                    return backend.syncingContacts
-                                           ? qsTr("Syncing contacts…")
-                                           : qsTr("%n contacts", "", backend.contactCount)
+
+                                Rectangle {
+                                    id: statusDot
+                                    Layout.preferredWidth: 7
+                                    Layout.preferredHeight: 7
+                                    radius: 3.5
+                                    color: backend.mapConnected ? theme.success
+                                         : backend.classicConnected ? theme.warning
+                                         : theme.textMuted
+
+                                    SequentialAnimation on opacity {
+                                        running: (backend.classicConnected && !backend.mapConnected) || backend.scanning
+                                        loops: Animation.Infinite
+                                        NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
+                                        NumberAnimation { to: 1.0; duration: 700; easing.type: Easing.InOutSine }
+                                        onRunningChanged: if (!running) statusDot.opacity = 1.0
+                                    }
                                 }
-                                font.pixelSize: 11
-                                font.features: ({ "tnum": 1 })
-                                color: backend.syncingContacts ? theme.accent : theme.textMuted
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: backend.syncingContacts ? qsTr("Syncing contacts…") : backend.statusSummary
+                                    elide: Text.ElideRight
+                                    font.pixelSize: 11
+                                    color: backend.syncingContacts ? theme.accent : theme.textSecondary
+                                }
                             }
 
                             // 28 + 4 + 28 = 60px: rightMargin 8px (expanded) -> 4px (dead-center in 68px rail)

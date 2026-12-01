@@ -87,7 +87,8 @@ ApplicationWindow {
         sequence: "Escape"
         context: Qt.ApplicationShortcut
         onActivated: {
-            if (win.confirmDeleteKey.length > 0) win.confirmDeleteKey = ""
+            if (avatarCropSheet.open) avatarCropSheet.open = false
+            else if (win.confirmDeleteKey.length > 0) win.confirmDeleteKey = ""
             else if (win.helpVisible) win.helpVisible = false
             else if (win.newChatVisible) win.newChatVisible = false
             else if (win.setupVisible) win.setupVisible = false
@@ -1366,6 +1367,20 @@ ApplicationWindow {
             onConversationOpened: {
                 win.newChatVisible = false
                 composer.forceActiveFocus()
+            }
+        }
+
+        AvatarCropSheet {
+            id: avatarCropSheet
+            anchors.fill: parent
+            onClosed: open = false
+            onChooseDifferent: function(k) { backend.pickAvatarForThread(k) }
+        }
+
+        Connections {
+            target: backend
+            function onAvatarCropRequested(threadKey, imageUrl, sourcePath) {
+                avatarCropSheet.openFor(threadKey, imageUrl, sourcePath)
             }
         }
 

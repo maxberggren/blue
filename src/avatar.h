@@ -4,6 +4,7 @@
 #include <QImage>
 #include <QMutex>
 #include <QQuickImageProvider>
+#include <QRectF>
 #include <QString>
 
 namespace blue {
@@ -18,9 +19,13 @@ public:
     // Returns true if the given thread/contact key has a custom uploaded photo.
     bool hasCustomAvatar(const QString &key) const;
 
-    // Imports an image file, center-crops & scales it to 256x256, and stores it
-    // under the user's blue data directory. Returns false on error.
-    bool setCustomAvatar(const QString &key, const QString &sourceImagePath, QString *errorOut = nullptr);
+    // Imports an image file, crops (using normalized [0..1] rect if valid, else
+    // center-square) & scales it to 256x256, and stores it under the user's blue
+    // data directory. Returns false on error.
+    bool setCustomAvatar(const QString &key,
+                         const QString &sourceImagePath,
+                         QString *errorOut = nullptr,
+                         const QRectF &normalizedCrop = {});
     bool clearCustomAvatar(const QString &key);
 
     // Renders a circular avatar (custom photo if present, otherwise deterministic

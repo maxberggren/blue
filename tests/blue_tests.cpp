@@ -365,15 +365,24 @@ private slots:
         QVERIFY(QFileInfo::exists(notifPath));
         QCOMPARE(QImage(notifPath).size(), QSize(128, 128));
 
-        // Upload custom photo and verify override + reset.
-        QImage custom(120, 80, QImage::Format_ARGB32);
-        custom.fill(QColor("#3366cc"));
+        // Upload custom photo with explicit crop rect (left half red, right half blue)
+        // and verify cropping the right half produces a blue avatar, plus reset.
+        QImage custom(200, 100, QImage::Format_ARGB32);
+        custom.fill(QColor("#cc2222"));
+        for (int y = 0; y < 100; ++y)
+            for (int x = 100; x < 200; ++x)
+                custom.setPixelColor(x, y, QColor("#2266dd"));
         const QString srcPath = dir.filePath("upload.png");
         QVERIFY(custom.save(srcPath, "PNG"));
 
         QString err;
-        QVERIFY2(mgr.setCustomAvatar("addr:+46705550142", srcPath, &err), qPrintable(err));
+        QVERIFY2(mgr.setCustomAvatar("addr:+46705550142", srcPath, &err, QRectF(0.5, 0.0, 0.5, 1.0)), qPrintable(err));
         QVERIFY(mgr.hasCustomAvatar("addr:+46705550142"));
+        const QImage rendered = mgr.renderAvatar("addr:+46705550142", 64);
+        const QColor center = rendered.pixelColor(32, 32);
+        QVERIFY2(center.blue() > 180 && center.red() < 80,
+                 qPrintable(QString("Expected cropped blue center, got rgb(%1,%2,%3)")
+                                .arg(center.red()).arg(center.green()).arg(center.blue())));
         QVERIFY(mgr.clearCustomAvatar("addr:+46705550142"));
         QVERIFY(!mgr.hasCustomAvatar("addr:+46705550142"));
     }

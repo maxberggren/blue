@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImageReader>
 #include <QLocale>
 #include <QStandardPaths>
 #include <QUrl>
@@ -69,14 +70,12 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     connect(&m_noticeTimer, &QTimer::timeout, this, &Backend::dismissNotice);
 
     connect(&m_filePicker, &PortalFilePicker::imagePicked, this, [this](const QString &key, const QString &path) {
-        QString err;
-        if (m_avatars.setCustomAvatar(key, path, &err)) {
-            ++m_avatarVersion;
-            emit avatarsChanged();
-            setNotice(tr("Updated profile picture"), 2500);
-        } else {
-            setNotice(err.isEmpty() ? tr("Could not set profile picture.") : err);
+        QImageReader probe(path);
+        if (!probe.canRead()) {
+            setNotice(tr("Selected file is not a readable image."));
+            return;
         }
+        emit avatarCropRequested(key, QUrl::fromLocalFile(path).toString(), path);
     });
     connect(&m_filePicker, &PortalFilePicker::failed, this, [this](const QString &err) { setNotice(err); });
 
@@ -629,6 +628,23 @@ void Backend::pickAvatarForThread(const QString &threadKey) {
     if (threadKey.isEmpty())
         return;
     m_filePicker.pickImage(threadKey, tr("Choose profile picture"));
+}
+
+bool Backend::saveCroppedAvatar(const QString &threadKey,
+                                const QString &sourcePath,
+                                double normX,
+                                double normY,
+                                double normW,
+                                double normH) {
+    QString err;
+    if (m_avatars.setCustomAvatar(threadKey, sourcePath, &err, QRectF(normX, normY, normW, normH))) {
+        ++m_avatarVersion;
+        emit avatarsChanged();
+        setNotice(tr("Updated profile picture"), 2500);
+        return true;
+    }
+    setNotice(err.isEmpty() ? tr("Could not set profile picture.") : err);
+    return false;
 }
 
 void Backend::resetAvatarForThread(const QString &threadKey) {

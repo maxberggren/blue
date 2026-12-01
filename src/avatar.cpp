@@ -159,7 +159,10 @@ bool AvatarManager::hasCustomAvatar(const QString &key) const {
     return QFileInfo::exists(customPathFor(key));
 }
 
-bool AvatarManager::setCustomAvatar(const QString &key, const QString &sourceImagePath, QString *errorOut) {
+bool AvatarManager::setCustomAvatar(const QString &key,
+                                    const QString &sourceImagePath,
+                                    QString *errorOut,
+                                    const QRectF &normalizedCrop) {
     if (key.isEmpty() || sourceImagePath.isEmpty()) {
         if (errorOut) *errorOut = QStringLiteral("Invalid conversation or image path.");
         return false;
@@ -173,7 +176,18 @@ bool AvatarManager::setCustomAvatar(const QString &key, const QString &sourceIma
         return false;
     }
 
-    const QImage cropped = centerCropSquare(loaded, 256);
+    QImage cropped;
+    if (normalizedCrop.isValid() && normalizedCrop.width() > 0.001 && normalizedCrop.height() > 0.001) {
+        const int w = loaded.width();
+        const int h = loaded.height();
+        int x = std::clamp(int(std::lround(normalizedCrop.x() * w)), 0, qMax(0, w - 1));
+        int y = std::clamp(int(std::lround(normalizedCrop.y() * h)), 0, qMax(0, h - 1));
+        int cw = std::clamp(int(std::lround(normalizedCrop.width() * w)), 1, w - x);
+        int ch = std::clamp(int(std::lround(normalizedCrop.height() * h)), 1, h - y);
+        cropped = centerCropSquare(loaded.copy(x, y, cw, ch), 256);
+    } else {
+        cropped = centerCropSquare(loaded, 256);
+    }
     const QString dest = customPathFor(key);
     const QString tmp = dest + ".tmp";
     if (!cropped.save(tmp, "PNG")) {

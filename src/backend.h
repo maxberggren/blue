@@ -157,6 +157,12 @@ public:
     Q_INVOKABLE QString avatarUrl(const QString &key) const;
     Q_INVOKABLE bool hasCustomAvatar(const QString &key) const;
     Q_INVOKABLE void pickAvatarForThread(const QString &threadKey);
+    Q_INVOKABLE bool saveCroppedAvatar(const QString &threadKey,
+                                       const QString &sourcePath,
+                                       double normX,
+                                       double normY,
+                                       double normW,
+                                       double normH);
     Q_INVOKABLE void resetAvatarForThread(const QString &threadKey);
     Q_INVOKABLE QString formatTimestamp(qint64 epochMs) const;
     Q_INVOKABLE QString formatThreadTime(qint64 epochMs) const;
@@ -173,6 +179,7 @@ signals:
     void contactsSyncStatusChanged();
     void pairingPromptChanged();
     void avatarsChanged();
+    void avatarCropRequested(const QString &threadKey, const QString &imageUrl, const QString &sourcePath);
 
 private:
     TransportStatus currentStatus() const;

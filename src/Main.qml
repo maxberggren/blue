@@ -530,32 +530,49 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 spacing: 0
 
-                // Left sidebar
+                // Left sidebar — single collapseProgress drives all geometry & opacity in lockstep
                 Rectangle {
-                    Layout.preferredWidth: backend.sidebarCollapsed ? 68 : (win.narrow ? 236 : 300)
+                    id: sidebar
+                    readonly property real expandedWidth: win.narrow ? 236 : 300
+                    readonly property real collapsedWidth: 68
+                    property real collapseProgress: backend.sidebarCollapsed ? 1.0 : 0.0
+
+                    Behavior on collapseProgress {
+                        NumberAnimation {
+                            duration: 210
+                            easing.type: Easing.OutQuart
+                        }
+                    }
+
+                    // Asymmetric non-overlapping fades: expanded content clears in first 40%,
+                    // rail-only elements appear in last 45% (and vice versa on expand).
+                    readonly property real expandedOpacity: Math.max(0.0, Math.min(1.0, 1.0 - collapseProgress * 2.5))
+                    readonly property real collapsedOpacity: Math.max(0.0, Math.min(1.0, (collapseProgress - 0.55) / 0.45))
+
+                    Layout.preferredWidth: Math.round(expandedWidth - (expandedWidth - collapsedWidth) * collapseProgress)
                     Layout.fillHeight: true
                     color: theme.sidebar
                     clip: true
-
-                    Behavior on Layout.preferredWidth { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
                     ColumnLayout {
                         anchors.fill: parent
                         spacing: 0
 
-                        // Sidebar header
-                        RowLayout {
+                        // Sidebar header (fixed 60px to align with conversation header, zero vertical jump)
+                        Item {
                             Layout.fillWidth: true
-                            Layout.leftMargin: backend.sidebarCollapsed ? 0 : 14
-                            Layout.rightMargin: backend.sidebarCollapsed ? 0 : 10
-                            Layout.topMargin: 12
-                            Layout.bottomMargin: 10
-                            spacing: 4
+                            Layout.preferredHeight: 60
+                            clip: true
 
                             ColumnLayout {
-                                visible: !backend.sidebarCollapsed
-                                Layout.fillWidth: true
+                                anchors.left: parent.left
+                                anchors.leftMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, sidebar.expandedWidth - 14 - 84)
                                 spacing: 2
+                                opacity: sidebar.expandedOpacity
+                                visible: opacity > 0.01
+                                transform: Translate { x: -8 * sidebar.collapseProgress }
 
                                 Label {
                                     text: qsTr("Messages")
@@ -596,36 +613,46 @@ ApplicationWindow {
                             }
 
                             IconButton {
-                                visible: !backend.sidebarCollapsed
+                                anchors.right: sidebarToggleBtn.left
+                                anchors.rightMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                opacity: sidebar.expandedOpacity
+                                visible: opacity > 0.01
+                                enabled: !backend.sidebarCollapsed
                                 iconName: "plus"
                                 onClicked: win.newChatVisible = true
                             }
 
-                            Item {
-                                Layout.fillWidth: backend.sidebarCollapsed
-                                implicitWidth: 32
-                                implicitHeight: 32
-
-                                IconButton {
-                                    anchors.centerIn: parent
-                                    iconName: "sidebar"
-                                    active: backend.sidebarCollapsed
-                                    onClicked: backend.sidebarCollapsed = !backend.sidebarCollapsed
-                                }
+                            IconButton {
+                                id: sidebarToggleBtn
+                                anchors.right: parent.right
+                                anchors.rightMargin: Math.round(10 + 8 * sidebar.collapseProgress)
+                                anchors.verticalCenter: parent.verticalCenter
+                                iconName: "sidebar"
+                                active: backend.sidebarCollapsed
+                                onClicked: backend.sidebarCollapsed = !backend.sidebarCollapsed
                             }
                         }
 
-                        // Search box
-                        FilterInput {
-                            id: searchField
-                            visible: !backend.sidebarCollapsed
+                        // Search box (smoothly collapses 46px -> 0px without squishing inner text)
+                        Item {
                             Layout.fillWidth: true
-                            Layout.leftMargin: 12
-                            Layout.rightMargin: 12
-                            Layout.bottomMargin: 10
-                            placeholderText: qsTr("Search conversations…")
-                            text: backend.searchQuery
-                            onTextChanged: backend.searchQuery = text
+                            Layout.preferredHeight: Math.round(46 * (1.0 - sidebar.collapseProgress))
+                            visible: Layout.preferredHeight > 0
+                            clip: true
+
+                            FilterInput {
+                                id: searchField
+                                x: 12
+                                y: 0
+                                width: Math.max(0, sidebar.expandedWidth - 24)
+                                height: 36
+                                opacity: sidebar.expandedOpacity
+                                enabled: !backend.sidebarCollapsed
+                                placeholderText: qsTr("Search conversations…")
+                                text: backend.searchQuery
+                                onTextChanged: backend.searchQuery = text
+                            }
                         }
 
                         Rectangle {
@@ -659,13 +686,14 @@ ApplicationWindow {
 
                                 readonly property bool selected: backend.activeThreadKey === threadKey
                                 width: threadList.width
-                                height: backend.sidebarCollapsed ? 56 : 66
+                                height: 62
 
                                 Rectangle {
                                     anchors.fill: parent
                                     anchors.leftMargin: 6
                                     anchors.rightMargin: 6
                                     radius: theme.radius
+                                    clip: true
                                     color: selected ? theme.selection
                                          : (rowMouse.containsMouse ? theme.surface : "transparent")
 
@@ -686,118 +714,113 @@ ApplicationWindow {
                                         Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                                     }
 
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: backend.sidebarCollapsed ? 0 : 12
-                                        anchors.rightMargin: backend.sidebarCollapsed ? 0 : 10
-                                        spacing: 10
+                                    // Frozen-smoke / custom avatar circle glides smoothly 12px -> 9px (exact center of 56px inner rect)
+                                    AvatarCircle {
+                                        id: rowAvatar
+                                        x: Math.round(12 - 3 * sidebar.collapseProgress)
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        avatarKey: threadRow.threadKey
+                                        initials: threadRow.initials
+                                        size: 38
+                                    }
 
-                                        // Frozen-smoke / custom avatar circle (+ unread badge when collapsed)
-                                        Item {
-                                            Layout.alignment: Qt.AlignVCenter | (backend.sidebarCollapsed ? Qt.AlignHCenter : Qt.AlignLeft)
-                                            Layout.fillWidth: backend.sidebarCollapsed
-                                            implicitWidth: 38
-                                            implicitHeight: 38
+                                    // Compact unread badge anchored to avatar when collapsed
+                                    Rectangle {
+                                        anchors.top: rowAvatar.top
+                                        anchors.right: rowAvatar.right
+                                        anchors.topMargin: -2
+                                        anchors.rightMargin: -4
+                                        width: Math.max(16, railUnreadLbl.implicitWidth + 8)
+                                        height: 16
+                                        radius: 8
+                                        color: theme.accent
+                                        border.color: theme.sidebar
+                                        border.width: 1.5
+                                        opacity: sidebar.collapsedOpacity
+                                        scale: 0.7 + 0.3 * sidebar.collapsedOpacity
+                                        visible: unreadCount > 0 && opacity > 0.01
 
-                                            AvatarCircle {
-                                                anchors.centerIn: parent
-                                                avatarKey: threadRow.threadKey
-                                                initials: threadRow.initials
-                                                size: 38
+                                        Label {
+                                            id: railUnreadLbl
+                                            anchors.centerIn: parent
+                                            text: unreadCount > 9 ? "9+" : unreadCount.toLocaleString(Qt.locale(), 'f', 0)
+                                            color: theme.accentForeground
+                                            font.pixelSize: 9
+                                            font.weight: Font.Bold
+                                        }
+                                    }
+
+                                    // Fixed-width text column prevents per-frame elide jitter while sliding
+                                    ColumnLayout {
+                                        x: 60
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.max(0, sidebar.expandedWidth - 12 - 60 - 10)
+                                        spacing: 3
+                                        opacity: sidebar.expandedOpacity
+                                        visible: opacity > 0.01
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 5
+
+                                            Image {
+                                                visible: pinned
+                                                Layout.preferredWidth: 11
+                                                Layout.preferredHeight: 11
+                                                fillMode: Image.PreserveAspectFit
+                                                sourceSize.width: 22
+                                                sourceSize.height: 22
+                                                smooth: true
+                                                source: "image://icon/star-filled/" + theme.hex(theme.accent)
                                             }
 
-                                            Rectangle {
-                                                visible: backend.sidebarCollapsed && unreadCount > 0
-                                                anchors.top: parent.top
-                                                anchors.right: parent.right
-                                                anchors.rightMargin: backend.sidebarCollapsed ? Math.max(0, (parent.width - 38) / 2 - 4) : -3
-                                                anchors.topMargin: -2
-                                                width: Math.max(16, railUnreadLbl.implicitWidth + 8)
-                                                height: 16
-                                                radius: 8
-                                                color: theme.accent
-                                                border.color: theme.sidebar
-                                                border.width: 1.5
+                                            Label {
+                                                Layout.fillWidth: true
+                                                text: title
+                                                elide: Text.ElideRight
+                                                font.pixelSize: 13
+                                                font.weight: unreadCount > 0 ? Font.Bold : Font.Medium
+                                                color: theme.textPrimary
+                                            }
 
-                                                Label {
-                                                    id: railUnreadLbl
-                                                    anchors.centerIn: parent
-                                                    text: unreadCount > 9 ? "9+" : unreadCount.toLocaleString(Qt.locale(), 'f', 0)
-                                                    color: theme.accentForeground
-                                                    font.pixelSize: 9
-                                                    font.weight: Font.Bold
+                                            Label {
+                                                text: {
+                                                    const _lang = translator.language
+                                                    return backend.formatThreadTime(timestampMs)
                                                 }
+                                                font.pixelSize: 11
+                                                font.features: ({ "tnum": 1 })
+                                                color: theme.textMuted
                                             }
                                         }
 
-                                        ColumnLayout {
-                                            visible: !backend.sidebarCollapsed
+                                        RowLayout {
                                             Layout.fillWidth: true
-                                            spacing: 3
+                                            spacing: 6
 
-                                            RowLayout {
+                                            Label {
                                                 Layout.fillWidth: true
-                                                spacing: 5
-
-                                                Image {
-                                                    visible: pinned
-                                                    Layout.preferredWidth: 11
-                                                    Layout.preferredHeight: 11
-                                                    fillMode: Image.PreserveAspectFit
-                                                    sourceSize.width: 22
-                                                    sourceSize.height: 22
-                                                    smooth: true
-                                                    source: "image://icon/star-filled/" + theme.hex(theme.accent)
-                                                }
-
-                                                Label {
-                                                    Layout.fillWidth: true
-                                                    text: title
-                                                    elide: Text.ElideRight
-                                                    font.pixelSize: 13
-                                                    font.weight: unreadCount > 0 ? Font.Bold : Font.Medium
-                                                    color: theme.textPrimary
-                                                }
-
-                                                Label {
-                                                    text: {
-                                                        const _lang = translator.language
-                                                        return backend.formatThreadTime(timestampMs)
-                                                    }
-                                                    font.pixelSize: 11
-                                                    font.features: ({ "tnum": 1 })
-                                                    color: theme.textMuted
-                                                }
+                                                text: preview.length > 0 ? preview : (isGroup ? qsTr("Group conversation") : qsTr("No messages yet"))
+                                                elide: Text.ElideRight
+                                                font.pixelSize: 12
+                                                color: unreadCount > 0 ? theme.textPrimary : theme.textSecondary
                                             }
 
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 6
+                                            Rectangle {
+                                                visible: unreadCount > 0
+                                                implicitWidth: Math.max(18, unreadLbl.implicitWidth + 10)
+                                                implicitHeight: 18
+                                                radius: 9
+                                                color: theme.accent
 
                                                 Label {
-                                                    Layout.fillWidth: true
-                                                    text: preview.length > 0 ? preview : (isGroup ? qsTr("Group conversation") : qsTr("No messages yet"))
-                                                    elide: Text.ElideRight
-                                                    font.pixelSize: 12
-                                                    color: unreadCount > 0 ? theme.textPrimary : theme.textSecondary
-                                                }
-
-                                                Rectangle {
-                                                    visible: unreadCount > 0
-                                                    implicitWidth: Math.max(18, unreadLbl.implicitWidth + 10)
-                                                    implicitHeight: 18
-                                                    radius: 9
-                                                    color: theme.accent
-
-                                                    Label {
-                                                        id: unreadLbl
-                                                        anchors.centerIn: parent
-                                                        text: unreadCount.toLocaleString(Qt.locale(), 'f', 0)
-                                                        color: theme.accentForeground
-                                                        font.pixelSize: 10
-                                                        font.weight: Font.Bold
-                                                        font.features: ({ "tnum": 1 })
-                                                    }
+                                                    id: unreadLbl
+                                                    anchors.centerIn: parent
+                                                    text: unreadCount.toLocaleString(Qt.locale(), 'f', 0)
+                                                    color: theme.accentForeground
+                                                    font.pixelSize: 10
+                                                    font.weight: Font.Bold
+                                                    font.features: ({ "tnum": 1 })
                                                 }
                                             }
                                         }
@@ -829,8 +852,9 @@ ApplicationWindow {
 
                             ColumnLayout {
                                 anchors.centerIn: parent
-                                width: parent.width - 36
-                                visible: threadList.count === 0 && !backend.sidebarCollapsed
+                                width: Math.max(0, sidebar.expandedWidth - 36)
+                                opacity: sidebar.expandedOpacity
+                                visible: threadList.count === 0 && opacity > 0.01
                                 spacing: 8
 
                                 Label {
@@ -860,81 +884,108 @@ ApplicationWindow {
                             color: theme.borderSubtle
                         }
 
-                        // Expanded sidebar footer
-                        RowLayout {
-                            visible: !backend.sidebarCollapsed
+                        Item {
                             Layout.fillWidth: true
-                            Layout.leftMargin: 12
-                            Layout.rightMargin: 8
-                            Layout.topMargin: 6
-                            Layout.bottomMargin: 6
-                            spacing: 6
+                            Layout.preferredHeight: Math.round(40 + 61 * sidebar.collapseProgress)
+                            clip: true
 
-                            Label {
-                                Layout.fillWidth: true
-                                text: {
-                                    const _lang = translator.language
-                                    return backend.syncingContacts
-                                           ? qsTr("Syncing contacts…")
-                                           : qsTr("%n contacts", "", backend.contactCount)
+                            // Expanded footer
+                            RowLayout {
+                                anchors.left: parent.left
+                                anchors.bottom: parent.bottom
+                                width: sidebar.expandedWidth
+                                height: 40
+                                spacing: 6
+                                opacity: sidebar.expandedOpacity
+                                visible: opacity > 0.01
+                                enabled: !backend.sidebarCollapsed
+
+                                Item { Layout.preferredWidth: 6 }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: {
+                                        const _lang = translator.language
+                                        return backend.syncingContacts
+                                               ? qsTr("Syncing contacts…")
+                                               : qsTr("%n contacts", "", backend.contactCount)
+                                    }
+                                    font.pixelSize: 11
+                                    font.features: ({ "tnum": 1 })
+                                    color: backend.syncingContacts ? theme.accent : theme.textMuted
                                 }
-                                font.pixelSize: 11
-                                font.features: ({ "tnum": 1 })
-                                color: backend.syncingContacts ? theme.accent : theme.textMuted
+
+                                IconButton {
+                                    implicitWidth: 28
+                                    implicitHeight: 28
+                                    iconName: "settings"
+                                    iconSize: 15
+                                    active: win.setupVisible
+                                    onClicked: win.setupVisible = true
+                                }
+
+                                IconButton {
+                                    implicitWidth: 28
+                                    implicitHeight: 28
+                                    iconName: "help"
+                                    iconSize: 15
+                                    active: win.helpVisible
+                                    onClicked: win.helpVisible = true
+                                }
+
+                                Item { Layout.preferredWidth: 2 }
                             }
 
-                            IconButton {
-                                implicitWidth: 28
-                                implicitHeight: 28
-                                iconName: "settings"
-                                iconSize: 15
-                                active: win.setupVisible
-                                onClicked: win.setupVisible = true
-                            }
+                            // Collapsed rail footer (pulsing status dot + new chat + setup)
+                            ColumnLayout {
+                                anchors.left: parent.left
+                                anchors.bottom: parent.bottom
+                                width: sidebar.collapsedWidth
+                                height: 101
+                                spacing: 6
+                                opacity: sidebar.collapsedOpacity
+                                visible: opacity > 0.01
+                                enabled: backend.sidebarCollapsed
 
-                            IconButton {
-                                implicitWidth: 28
-                                implicitHeight: 28
-                                iconName: "help"
-                                iconSize: 15
-                                active: win.helpVisible
-                                onClicked: win.helpVisible = true
-                            }
-                        }
+                                Item { Layout.preferredHeight: 2 }
 
-                        // Collapsed rail footer (status dot + new chat + setup)
-                        ColumnLayout {
-                            visible: backend.sidebarCollapsed
-                            Layout.fillWidth: true
-                            Layout.topMargin: 8
-                            Layout.bottomMargin: 10
-                            spacing: 6
+                                Rectangle {
+                                    id: railStatusDot
+                                    Layout.alignment: Qt.AlignHCenter
+                                    width: 7
+                                    height: 7
+                                    radius: 3.5
+                                    color: backend.mapConnected ? theme.success
+                                         : backend.classicConnected ? theme.warning
+                                         : theme.textMuted
 
-                            Rectangle {
-                                Layout.alignment: Qt.AlignHCenter
-                                width: 7
-                                height: 7
-                                radius: 3.5
-                                color: backend.mapConnected ? theme.success
-                                     : backend.classicConnected ? theme.warning
-                                     : theme.textMuted
-                            }
+                                    SequentialAnimation on opacity {
+                                        running: (backend.classicConnected && !backend.mapConnected) || backend.scanning
+                                        loops: Animation.Infinite
+                                        NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
+                                        NumberAnimation { to: 1.0; duration: 700; easing.type: Easing.InOutSine }
+                                        onRunningChanged: if (!running) railStatusDot.opacity = 1.0
+                                    }
+                                }
 
-                            IconButton {
-                                Layout.alignment: Qt.AlignHCenter
-                                implicitWidth: 32
-                                implicitHeight: 32
-                                iconName: "plus"
-                                onClicked: win.newChatVisible = true
-                            }
+                                IconButton {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    implicitWidth: 32
+                                    implicitHeight: 32
+                                    iconName: "plus"
+                                    onClicked: win.newChatVisible = true
+                                }
 
-                            IconButton {
-                                Layout.alignment: Qt.AlignHCenter
-                                implicitWidth: 32
-                                implicitHeight: 32
-                                iconName: "settings"
-                                active: win.setupVisible
-                                onClicked: win.setupVisible = true
+                                IconButton {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    implicitWidth: 32
+                                    implicitHeight: 32
+                                    iconName: "settings"
+                                    active: win.setupVisible
+                                    onClicked: win.setupVisible = true
+                                }
+
+                                Item { Layout.preferredHeight: 4 }
                             }
                         }
                     }
@@ -1383,12 +1434,14 @@ ApplicationWindow {
                                             }
                                         }
 
-                                        // Bubble block
+                                        // Bubble block (use settled pane width so sidebar animation never causes per-frame text re-wrap)
                                         ColumnLayout {
+                                            id: bubbleBlock
+                                            readonly property real settledPaneWidth: Math.max(240, win.width - (backend.sidebarCollapsed ? sidebar.collapsedWidth : sidebar.expandedWidth) - 1)
                                             Layout.alignment: outgoing ? Qt.AlignRight : Qt.AlignLeft
                                             Layout.leftMargin: 18
                                             Layout.rightMargin: 18
-                                            Layout.maximumWidth: Math.min(messageList.width * 0.72, 540)
+                                            Layout.maximumWidth: Math.min(settledPaneWidth * 0.72, 540)
                                             spacing: 3
 
                                             Label {
@@ -1432,7 +1485,7 @@ ApplicationWindow {
 
                                                 Rectangle {
                                                     id: bubbleRect
-                                                    implicitWidth: Math.min(Math.min(messageList.width * 0.70, 520), msgText.implicitWidth + 24)
+                                                    implicitWidth: Math.min(Math.min(bubbleBlock.settledPaneWidth * 0.70, 520), msgText.implicitWidth + 24)
                                                     implicitHeight: msgText.implicitHeight + 16
                                                     radius: theme.radius
                                                     color: outgoing ? theme.accent : theme.surface

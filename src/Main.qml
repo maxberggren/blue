@@ -1106,7 +1106,20 @@ ApplicationWindow {
                                                 Layout.alignment: outgoing ? Qt.AlignRight : Qt.AlignLeft
                                                 spacing: 6
 
-                                                // Hover copy action (left of outgoing bubble)
+                                                // Hover timestamp + copy action (left of outgoing bubble)
+                                                Label {
+                                                    visible: outgoing
+                                                    opacity: bubbleHover.hovered ? 0.85 : 0.0
+                                                    font.pixelSize: 10
+                                                    font.features: ({ "tnum": 1 })
+                                                    color: theme.textMuted
+                                                    text: {
+                                                        const _lang = translator.language
+                                                        return backend.formatTimestamp(timestampMs)
+                                                    }
+                                                    Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                                }
+
                                                 IconButton {
                                                     visible: outgoing
                                                     opacity: bubbleHover.hovered ? 0.85 : 0.0
@@ -1114,7 +1127,6 @@ ApplicationWindow {
                                                     implicitHeight: 26
                                                     iconName: "copy"
                                                     iconSize: 13
-                                                    tooltip: qsTr("Copy message")
                                                     onClicked: backend.copyText(body)
 
                                                     Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
@@ -1147,7 +1159,7 @@ ApplicationWindow {
                                                     }
                                                 }
 
-                                                // Hover copy action (right of incoming bubble)
+                                                // Hover copy action + timestamp (right of incoming bubble)
                                                 IconButton {
                                                     visible: !outgoing
                                                     opacity: bubbleHover.hovered ? 0.85 : 0.0
@@ -1155,9 +1167,21 @@ ApplicationWindow {
                                                     implicitHeight: 26
                                                     iconName: "copy"
                                                     iconSize: 13
-                                                    tooltip: qsTr("Copy message")
                                                     onClicked: backend.copyText(body)
 
+                                                    Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                                }
+
+                                                Label {
+                                                    visible: !outgoing
+                                                    opacity: bubbleHover.hovered ? 0.85 : 0.0
+                                                    font.pixelSize: 10
+                                                    font.features: ({ "tnum": 1 })
+                                                    color: theme.textMuted
+                                                    text: {
+                                                        const _lang = translator.language
+                                                        return backend.formatTimestamp(timestampMs)
+                                                    }
                                                     Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                                                 }
 

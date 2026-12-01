@@ -267,14 +267,55 @@ ApplicationWindow {
                 }
             }
 
-            // Reset custom photo
+            // Randomize frozen-smoke avatar (keeps menu open for quick rerolls)
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 32
+                radius: theme.smallRadius
+                color: randPhotoArea.containsMouse ? theme.surfaceHover : "transparent"
+                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 9
+
+                    Image {
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 28
+                        sourceSize.height: 28
+                        smooth: true
+                        source: "image://icon/refresh/" + theme.hex(theme.textSecondary)
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Randomize avatar")
+                        font.pixelSize: 12
+                        color: theme.textPrimary
+                    }
+                }
+
+                MouseArea {
+                    id: randPhotoArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: backend.randomizeAvatarForThread(threadMenu.targetKey)
+                }
+            }
+
+            // Reset custom photo or randomized smoke
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 32
                 radius: theme.smallRadius
                 visible: {
                     const _v = backend.avatarVersion
-                    return threadMenu.targetKey.length > 0 && backend.hasCustomAvatar(threadMenu.targetKey)
+                    return threadMenu.targetKey.length > 0 && backend.hasCustomAvatarOverride(threadMenu.targetKey)
                 }
                 color: resetPhotoArea.containsMouse ? theme.surfaceHover : "transparent"
                 Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
@@ -297,7 +338,7 @@ ApplicationWindow {
 
                     Label {
                         Layout.fillWidth: true
-                        text: qsTr("Reset photo")
+                        text: qsTr("Reset avatar")
                         font.pixelSize: 12
                         color: theme.textPrimary
                     }
@@ -884,11 +925,177 @@ ApplicationWindow {
                                 spacing: 12
 
                                 AvatarCircle {
+                                    id: headerAvatar
                                     avatarKey: backend.activeThreadKey
                                     initials: backend.activeThreadInitials
                                     size: 36
                                     editable: true
-                                    onClicked: backend.pickAvatarForThread(backend.activeThreadKey)
+                                    onClicked: {
+                                        if (avatarMenu.opened) avatarMenu.close()
+                                        else avatarMenu.open()
+                                    }
+
+                                    Popup {
+                                        id: avatarMenu
+                                        x: 0
+                                        y: headerAvatar.height + 6
+                                        padding: 4
+                                        width: 196
+                                        modal: false
+                                        focus: true
+                                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+                                        enter: Transition {
+                                            ParallelAnimation {
+                                                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
+                                                NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
+                                            }
+                                        }
+                                        exit: Transition {
+                                            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 90; easing.type: Easing.InCubic }
+                                        }
+
+                                        background: Rectangle {
+                                            radius: theme.radius
+                                            color: theme.elevated
+                                            border.color: theme.border
+                                            border.width: 1
+                                        }
+
+                                        contentItem: ColumnLayout {
+                                            spacing: 2
+
+                                            Rectangle {
+                                                Layout.fillWidth: true
+                                                implicitHeight: 32
+                                                radius: theme.smallRadius
+                                                color: hdrSetPhotoArea.containsMouse ? theme.surfaceHover : "transparent"
+                                                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                                                RowLayout {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 10
+                                                    anchors.rightMargin: 10
+                                                    spacing: 9
+
+                                                    Image {
+                                                        Layout.preferredWidth: 14
+                                                        Layout.preferredHeight: 14
+                                                        fillMode: Image.PreserveAspectFit
+                                                        sourceSize.width: 28
+                                                        sourceSize.height: 28
+                                                        smooth: true
+                                                        source: "image://icon/camera/" + theme.hex(theme.textSecondary)
+                                                    }
+
+                                                    Label {
+                                                        Layout.fillWidth: true
+                                                        text: qsTr("Set photo…")
+                                                        font.pixelSize: 12
+                                                        color: theme.textPrimary
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: hdrSetPhotoArea
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        avatarMenu.close()
+                                                        backend.pickAvatarForThread(backend.activeThreadKey)
+                                                    }
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                Layout.fillWidth: true
+                                                implicitHeight: 32
+                                                radius: theme.smallRadius
+                                                color: hdrRandArea.containsMouse ? theme.surfaceHover : "transparent"
+                                                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                                                RowLayout {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 10
+                                                    anchors.rightMargin: 10
+                                                    spacing: 9
+
+                                                    Image {
+                                                        Layout.preferredWidth: 14
+                                                        Layout.preferredHeight: 14
+                                                        fillMode: Image.PreserveAspectFit
+                                                        sourceSize.width: 28
+                                                        sourceSize.height: 28
+                                                        smooth: true
+                                                        source: "image://icon/refresh/" + theme.hex(theme.textSecondary)
+                                                    }
+
+                                                    Label {
+                                                        Layout.fillWidth: true
+                                                        text: qsTr("Randomize avatar")
+                                                        font.pixelSize: 12
+                                                        color: theme.textPrimary
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: hdrRandArea
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: backend.randomizeAvatarForThread(backend.activeThreadKey)
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                Layout.fillWidth: true
+                                                implicitHeight: 32
+                                                radius: theme.smallRadius
+                                                visible: {
+                                                    const _v = backend.avatarVersion
+                                                    return backend.activeThreadKey.length > 0 && backend.hasCustomAvatarOverride(backend.activeThreadKey)
+                                                }
+                                                color: hdrResetArea.containsMouse ? theme.surfaceHover : "transparent"
+                                                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                                                RowLayout {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 10
+                                                    anchors.rightMargin: 10
+                                                    spacing: 9
+
+                                                    Image {
+                                                        Layout.preferredWidth: 14
+                                                        Layout.preferredHeight: 14
+                                                        fillMode: Image.PreserveAspectFit
+                                                        sourceSize.width: 28
+                                                        sourceSize.height: 28
+                                                        smooth: true
+                                                        source: "image://icon/close/" + theme.hex(theme.textSecondary)
+                                                    }
+
+                                                    Label {
+                                                        Layout.fillWidth: true
+                                                        text: qsTr("Reset avatar")
+                                                        font.pixelSize: 12
+                                                        color: theme.textPrimary
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: hdrResetArea
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        avatarMenu.close()
+                                                        backend.resetAvatarForThread(backend.activeThreadKey)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
 
                                 ColumnLayout {

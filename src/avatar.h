@@ -18,6 +18,8 @@ public:
 
     // Returns true if the given thread/contact key has a custom uploaded photo.
     bool hasCustomAvatar(const QString &key) const;
+    // Returns true if the key has either an uploaded photo or a randomized smoke seed.
+    bool hasCustomOverride(const QString &key) const;
 
     // Imports an image file, crops (using normalized [0..1] rect if valid, else
     // center-square) & scales it to 256x256, and stores it under the user's blue
@@ -26,6 +28,9 @@ public:
                          const QString &sourceImagePath,
                          QString *errorOut = nullptr,
                          const QRectF &normalizedCrop = {});
+    // Generates and persists a fresh random frozen-smoke seed for this key
+    // (removing any uploaded photo so the new smoke displays immediately).
+    bool randomizeSmokeAvatar(const QString &key);
     bool clearCustomAvatar(const QString &key);
 
     // Renders a circular avatar (custom photo if present, otherwise deterministic
@@ -43,6 +48,7 @@ public:
 
 private:
     QString customPathFor(const QString &key) const;
+    QString seedPathFor(const QString &key) const;
     QString notifPathFor(const QString &key) const;
 
     QString m_customDir;

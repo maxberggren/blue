@@ -156,7 +156,9 @@ public:
     Q_INVOKABLE void dismissNotice();
     Q_INVOKABLE QString avatarUrl(const QString &key) const;
     Q_INVOKABLE bool hasCustomAvatar(const QString &key) const;
+    Q_INVOKABLE bool hasCustomAvatarOverride(const QString &key) const;
     Q_INVOKABLE void pickAvatarForThread(const QString &threadKey);
+    Q_INVOKABLE void randomizeAvatarForThread(const QString &threadKey);
     Q_INVOKABLE bool saveCroppedAvatar(const QString &threadKey,
                                        const QString &sourcePath,
                                        double normX,

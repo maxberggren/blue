@@ -11,6 +11,7 @@
 #include <QPainterPath>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QUuid>
 #include <algorithm>
 #include <cmath>
 
@@ -125,7 +126,9 @@ QString canonicalAvatarKey(const QString &raw) {
     const QString trimmed = raw.trimmed();
     if (trimmed.isEmpty())
         return {};
-    if (trimmed.startsWith(QStringLiteral("group:")) || trimmed.startsWith(QStringLiteral("contact:")))
+    if (trimmed.startsWith(QStringLiteral("group:")) ||
+        trimmed.startsWith(QStringLiteral("contact:")) ||
+        trimmed.startsWith(QStringLiteral("seed:")))
         return trimmed;
     const QString inner = trimmed.startsWith(QStringLiteral("addr:")) ? trimmed.mid(5) : trimmed;
     const QString norm = normalizeAddress(inner);
@@ -162,6 +165,10 @@ QString AvatarManager::customPathFor(const QString &key) const {
     return m_customDir + "/" + keyHash(key) + ".png";
 }
 
+QString AvatarManager::seedPathFor(const QString &key) const {
+    return m_customDir + "/" + keyHash(key) + ".seed";
+}
+
 QString AvatarManager::notifPathFor(const QString &key) const {
     return m_cacheDir + "/notif-" + keyHash(key) + ".png";
 }
@@ -170,6 +177,12 @@ bool AvatarManager::hasCustomAvatar(const QString &key) const {
     if (key.isEmpty())
         return false;
     return QFileInfo::exists(customPathFor(key));
+}
+
+bool AvatarManager::hasCustomOverride(const QString &key) const {
+    if (key.isEmpty())
+        return false;
+    return QFileInfo::exists(customPathFor(key)) || QFileInfo::exists(seedPathFor(key));
 }
 
 bool AvatarManager::setCustomAvatar(const QString &key,
@@ -221,14 +234,33 @@ bool AvatarManager::setCustomAvatar(const QString &key,
     return true;
 }
 
-bool AvatarManager::clearCustomAvatar(const QString &key) {
+bool AvatarManager::randomizeSmokeAvatar(const QString &key) {
     if (key.isEmpty())
         return false;
-    const bool removed = QFile::remove(customPathFor(key));
+    const QString path = seedPathFor(key);
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    const QByteArray seed = ("seed:" + QUuid::createUuid().toString(QUuid::WithoutBraces)).toUtf8();
+    f.write(seed);
+    f.close();
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    QFile::remove(customPathFor(key));
     QFile::remove(notifPathFor(key));
     QMutexLocker lock(&m_mutex);
     m_memCache.clear();
-    return removed;
+    return true;
+}
+
+bool AvatarManager::clearCustomAvatar(const QString &key) {
+    if (key.isEmpty())
+        return false;
+    const bool removedPng = QFile::remove(customPathFor(key));
+    const bool removedSeed = QFile::remove(seedPathFor(key));
+    QFile::remove(notifPathFor(key));
+    QMutexLocker lock(&m_mutex);
+    m_memCache.clear();
+    return removedPng || removedSeed;
 }
 
 QImage AvatarManager::generateFrozenSmoke(const QString &seedKey, int sizePx, bool circularMask) {
@@ -326,7 +358,17 @@ QImage AvatarManager::renderAvatar(const QString &key, int sizePx, const QString
     }
 
     if (out.isNull()) {
-        out = generateFrozenSmoke(key, s, true);
+        QString smokeSeed = key;
+        const QString sp = seedPathFor(key);
+        if (QFileInfo::exists(sp)) {
+            QFile sf(sp);
+            if (sf.open(QIODevice::ReadOnly)) {
+                const QString saved = QString::fromUtf8(sf.readAll()).trimmed();
+                if (!saved.isEmpty())
+                    smokeSeed = saved;
+            }
+        }
+        out = generateFrozenSmoke(smokeSeed, s, true);
         if (drawInitials && !initials.isEmpty()) {
             QPainter p(&out);
             p.setRenderHint(QPainter::Antialiasing, true);

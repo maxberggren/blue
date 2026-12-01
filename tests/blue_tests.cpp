@@ -385,6 +385,18 @@ private slots:
                                 .arg(center.red()).arg(center.green()).arg(center.blue())));
         QVERIFY(mgr.clearCustomAvatar("addr:+46705550142"));
         QVERIFY(!mgr.hasCustomAvatar("addr:+46705550142"));
+        QVERIFY(!mgr.hasCustomOverride("addr:+46705550142"));
+
+        // Randomize frozen-smoke avatar and verify it persists, differs, and resets cleanly.
+        const QImage defaultSmoke = mgr.renderAvatar("addr:+46705550142", 64);
+        QVERIFY(mgr.randomizeSmokeAvatar("addr:+46705550142"));
+        QVERIFY(!mgr.hasCustomAvatar("addr:+46705550142"));
+        QVERIFY(mgr.hasCustomOverride("addr:+46705550142"));
+        const QImage rolled = mgr.renderAvatar("addr:+46705550142", 64);
+        QVERIFY(rolled != defaultSmoke);
+        QVERIFY(mgr.clearCustomAvatar("addr:+46705550142"));
+        QVERIFY(!mgr.hasCustomOverride("addr:+46705550142"));
+        QCOMPARE(mgr.renderAvatar("addr:+46705550142", 64), defaultSmoke);
     }
 
     void translatorFollowsLanguageAndPlurals() {

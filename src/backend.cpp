@@ -625,10 +625,24 @@ bool Backend::hasCustomAvatar(const QString &key) const {
     return m_avatars.hasCustomAvatar(key);
 }
 
+bool Backend::hasCustomAvatarOverride(const QString &key) const {
+    return m_avatars.hasCustomOverride(key);
+}
+
 void Backend::pickAvatarForThread(const QString &threadKey) {
     if (threadKey.isEmpty())
         return;
     m_filePicker.pickImage(threadKey, tr("Choose profile picture"));
+}
+
+void Backend::randomizeAvatarForThread(const QString &threadKey) {
+    if (threadKey.isEmpty())
+        return;
+    if (m_avatars.randomizeSmokeAvatar(threadKey)) {
+        m_avatarVersions[threadKey] = m_avatarVersions.value(threadKey, 1) + 1;
+        ++m_avatarVersion;
+        emit avatarsChanged();
+    }
 }
 
 bool Backend::saveCroppedAvatar(const QString &threadKey,

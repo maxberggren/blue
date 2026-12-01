@@ -340,6 +340,32 @@ void Backend::deleteActiveThread() {
 }
 
 QString Backend::startConversation(const QString &address, const QString &displayName) {
+    if (address.contains(',')) {
+        QStringList recipients;
+        for (const QString &part : address.split(',', Qt::SkipEmptyParts)) {
+            const QString clean = part.trimmed();
+            if (!isValidRecipient(clean)) {
+                setNotice(tr("Invalid group recipient: %1").arg(clean));
+                return {};
+            }
+            const QString norm = normalizeAddress(clean);
+            if (!recipients.contains(norm))
+                recipients.append(norm);
+        }
+        if (recipients.size() < 2) {
+            setNotice(tr("A group chat needs at least two recipients."));
+            return {};
+        }
+        QString key;
+        if (!m_store.ensureGroupThread(displayName, recipients, &key)) {
+            setNotice(tr("Could not create conversation."));
+            return {};
+        }
+        reloadThreads();
+        selectThread(key);
+        return key;
+    }
+
     if (!isValidRecipient(address)) {
         setNotice(tr("Enter a valid phone number or Apple ID email."));
         return {};

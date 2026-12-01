@@ -17,6 +17,38 @@ namespace blue {
 using DBusInterfaceMap = QMap<QString, QVariantMap>;
 using DBusManagedObjectMap = QMap<QDBusObjectPath, DBusInterfaceMap>;
 using DBusMessageListMap = QMap<QDBusObjectPath, QVariantMap>;
+using DBusManufacturerData = QMap<quint16, QDBusVariant>;
+
+// BLE peripheral advertisement soliciting Apple's ANCS GATT service so iOS
+// connects the LE bearer and exposes Notifications / Messages group metadata.
+class AncsAdvertisement : public QObject {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.bluez.LEAdvertisement1")
+    Q_PROPERTY(QString Type READ type)
+    Q_PROPERTY(QStringList SolicitUUIDs READ solicitUuids)
+    Q_PROPERTY(bool Discoverable READ discoverable)
+    Q_PROPERTY(quint16 DiscoverableTimeout READ discoverableTimeout)
+    Q_PROPERTY(blue::DBusManufacturerData ManufacturerData READ manufacturerData)
+
+public:
+    explicit AncsAdvertisement(QObject *parent = nullptr) : QObject(parent) {}
+
+    QString type() const { return QStringLiteral("peripheral"); }
+    QStringList solicitUuids() const { return {QStringLiteral("7905f431-b5ce-4e99-a40f-4b1e122d00d0")}; }
+    bool discoverable() const { return true; }
+    quint16 discoverableTimeout() const { return 180; }
+    DBusManufacturerData manufacturerData() const {
+        DBusManufacturerData m;
+        m.insert(quint16(0xFFFF), QDBusVariant(QByteArray(1, '\0')));
+        return m;
+    }
+
+public slots:
+    Q_SCRIPTABLE void Release() { emit released(); }
+
+signals:
+    void released();
+};
 
 class BluezTransport : public Transport, protected QDBusContext {
     Q_OBJECT
@@ -95,6 +127,10 @@ private:
     void startPbapPull();
     void finishPbapPull(bool ok, const QString &error);
     void bindAncsCharacteristics();
+    void ensureAncsBearer();
+    void registerAncsAdvertisement();
+    void unregisterAncsAdvertisement();
+    void dialLeBearerOnce();
     void subscribeAncsCharacteristic(const QString &path, bool isNotificationSource);
     void pumpAncsControlQueue();
     void handleAncsNotificationSourceValue(const QByteArray &value);
@@ -141,6 +177,13 @@ private:
     bool m_ancsNotifSubscribed = false;
     bool m_ancsDataSubscribed = false;
     bool m_ancsWriteInFlight = false;
+    bool m_leConnected = false;
+    bool m_leDialAttempted = false;
+    bool m_leDialInFlight = false;
+    bool m_ancsAdvRegistered = false;
+    bool m_ancsAdvRegistering = false;
+    QString m_ancsAdvPath;
+    AncsAdvertisement *m_ancsAdv = nullptr;
     QQueue<quint32> m_ancsPendingUids;
     AncsDataParser m_ancsParser;
 
@@ -159,3 +202,4 @@ private:
 Q_DECLARE_METATYPE(blue::DBusInterfaceMap)
 Q_DECLARE_METATYPE(blue::DBusManagedObjectMap)
 Q_DECLARE_METATYPE(blue::DBusMessageListMap)
+Q_DECLARE_METATYPE(blue::DBusManufacturerData)

@@ -73,6 +73,7 @@ BluezTransport::BluezTransport(QObject *parent)
     qDBusRegisterMetaType<DBusInterfaceMap>();
     qDBusRegisterMetaType<DBusManagedObjectMap>();
     qDBusRegisterMetaType<DBusMessageListMap>();
+    qDBusRegisterMetaType<DBusManufacturerData>();
 
     m_obexWatcher.setConnection(QDBusConnection::sessionBus());
     m_obexWatcher.setWatchMode(QDBusServiceWatcher::WatchForOwnerChange);
@@ -181,6 +182,7 @@ void BluezTransport::stop() {
     m_sendTimeout.stop();
     m_pbapGraceTimer.stop();
     m_mapContactGraceTimer.stop();
+    unregisterAncsAdvertisement();
     unregisterPairingAgent();
     setScanning(false);
     closeMapSession();
@@ -322,10 +324,16 @@ void BluezTransport::parseManagedObjects(const DBusManagedObjectMap &objects) {
                 m_ancsDataPath = path;
         }
         m_status.classicConnected = m_deviceByPath.value(targetPath).connected;
+        if (objects.contains(QDBusObjectPath(targetPath))) {
+            const auto &targetIfaces = objects.value(QDBusObjectPath(targetPath));
+            if (targetIfaces.contains("org.bluez.Bearer.LE1"))
+                m_leConnected = targetIfaces.value("org.bluez.Bearer.LE1").value("Connected").toBool();
+        }
         if (m_status.targetName.isEmpty())
             m_status.targetName = m_deviceByPath.value(targetPath).name;
     } else {
         m_status.classicConnected = false;
+        m_leConnected = false;
     }
 
     rebuildDeviceList();
@@ -377,11 +385,14 @@ void BluezTransport::setTargetDevice(const QString &address, const QString &name
 
     closeMapSession();
     closePbapSession();
+    unregisterAncsAdvertisement();
     m_ancsNotifPath.clear();
     m_ancsDataPath.clear();
     m_ancsControlPath.clear();
     m_ancsNotifSubscribed = false;
     m_ancsDataSubscribed = false;
+    m_leConnected = false;
+    m_leDialAttempted = false;
     m_status.ancsConnected = false;
     m_initialContactsSynced = false;
     m_mapEverConnected = false;
@@ -564,6 +575,7 @@ void BluezTransport::ensureProfiles() {
         openMapSession();
     if (m_pbapSessionPath.isEmpty() && !m_pbapConnecting)
         openPbapSession();
+    ensureAncsBearer();
 }
 
 void BluezTransport::openMapSession() {
@@ -1072,6 +1084,124 @@ void BluezTransport::finishPbapPull(bool ok, const QString &error) {
     emit contactsSynced(parseVCardStream(raw));
 }
 
+void BluezTransport::ensureAncsBearer() {
+    if (!m_started || !m_status.bluetoothAvailable || !m_status.adapterPowered ||
+        !m_status.classicConnected || m_status.targetAddress.isEmpty()) {
+        return;
+    }
+    if (m_status.ancsConnected) {
+        unregisterAncsAdvertisement();
+        return;
+    }
+    const QString targetPath = devicePathForAddress(m_status.targetAddress);
+    if (targetPath.isEmpty() || !m_deviceByPath.value(targetPath).paired)
+        return;
+
+    // Only advertise ANCS solicitation AFTER Classic is paired & connected, so
+    // iOS attaches the LE link to the same device record and exposes ANCS GATT.
+    registerAncsAdvertisement();
+    if (!m_leConnected && !m_leDialAttempted && !m_leDialInFlight)
+        dialLeBearerOnce();
+}
+
+void BluezTransport::registerAncsAdvertisement() {
+    if (m_ancsAdvRegistered || m_ancsAdvRegistering || m_adapterPath.isEmpty())
+        return;
+    auto sys = QDBusConnection::systemBus();
+    if (!sys.isConnected())
+        return;
+
+    m_ancsAdvRegistering = true;
+    m_ancsAdvPath = QStringLiteral("/org/blue/ancs_adv_%1").arg(++m_busGen);
+    if (!m_ancsAdv) {
+        m_ancsAdv = new AncsAdvertisement(this);
+        connect(m_ancsAdv, &AncsAdvertisement::released, this, [this] {
+            m_ancsAdvRegistered = false;
+            m_ancsAdvRegistering = false;
+            if (!m_ancsAdvPath.isEmpty()) {
+                QDBusConnection::systemBus().unregisterObject(m_ancsAdvPath);
+                m_ancsAdvPath.clear();
+            }
+        });
+    }
+
+    if (!sys.registerObject(m_ancsAdvPath, m_ancsAdv,
+                            QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportAllProperties)) {
+        m_ancsAdvRegistering = false;
+        m_ancsAdvPath.clear();
+        return;
+    }
+
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        kBluezService, m_adapterPath, "org.bluez.LEAdvertisingManager1", "RegisterAdvertisement");
+    call << QVariant::fromValue(QDBusObjectPath(m_ancsAdvPath)) << QVariantMap{};
+
+    auto *watcher = new QDBusPendingCallWatcher(sys.asyncCall(call, 10000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, advPath = m_ancsAdvPath] {
+        watcher->deleteLater();
+        if (advPath != m_ancsAdvPath)
+            return;
+        m_ancsAdvRegistering = false;
+        QDBusPendingReply<> reply = *watcher;
+        if (reply.isError()) {
+            QDBusConnection::systemBus().unregisterObject(advPath);
+            m_ancsAdvPath.clear();
+            m_ancsAdvRegistered = false;
+            return;
+        }
+        m_ancsAdvRegistered = true;
+    });
+}
+
+void BluezTransport::unregisterAncsAdvertisement() {
+    m_ancsAdvRegistering = false;
+    if (m_ancsAdvPath.isEmpty())
+        return;
+    auto sys = QDBusConnection::systemBus();
+    if (m_ancsAdvRegistered && !m_adapterPath.isEmpty()) {
+        QDBusMessage call = QDBusMessage::createMethodCall(
+            kBluezService, m_adapterPath, "org.bluez.LEAdvertisingManager1", "UnregisterAdvertisement");
+        call << QVariant::fromValue(QDBusObjectPath(m_ancsAdvPath));
+        sys.asyncCall(call);
+    }
+    sys.unregisterObject(m_ancsAdvPath);
+    m_ancsAdvPath.clear();
+    m_ancsAdvRegistered = false;
+}
+
+void BluezTransport::dialLeBearerOnce() {
+    const QString targetPath = devicePathForAddress(m_status.targetAddress);
+    if (targetPath.isEmpty())
+        return;
+    m_leDialAttempted = true;
+    m_leDialInFlight = true;
+
+    auto sys = QDBusConnection::systemBus();
+    // Temporarily prefer LE for this single outbound dial, then restore bredr.
+    QDBusMessage pref = QDBusMessage::createMethodCall(kBluezService, targetPath, kPropertiesIface, "Set");
+    pref << QStringLiteral("org.bluez.Device1") << QStringLiteral("PreferredBearer")
+         << QVariant::fromValue(QDBusVariant(QStringLiteral("le")));
+    sys.asyncCall(pref);
+
+    QDBusMessage call = QDBusMessage::createMethodCall(kBluezService, targetPath, "org.bluez.Bearer.LE1", "Connect");
+    auto *watcher = new QDBusPendingCallWatcher(sys.asyncCall(call, 15000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, targetPath] {
+        watcher->deleteLater();
+        m_leDialInFlight = false;
+        // Restore PreferredBearer so Classic stays primary for MAP/PBAP.
+        QDBusMessage restore = QDBusMessage::createMethodCall(kBluezService, targetPath, kPropertiesIface, "Set");
+        restore << QStringLiteral("org.bluez.Device1") << QStringLiteral("PreferredBearer")
+                << QVariant::fromValue(QDBusVariant(QStringLiteral("bredr")));
+        QDBusConnection::systemBus().asyncCall(restore);
+
+        QDBusPendingReply<> reply = *watcher;
+        if (!reply.isError()) {
+            m_leConnected = true;
+            QTimer::singleShot(800, this, &BluezTransport::refreshDevices);
+        }
+    });
+}
+
 void BluezTransport::bindAncsCharacteristics() {
     if (m_ancsNotifPath.isEmpty() || m_ancsDataPath.isEmpty() || m_ancsControlPath.isEmpty()) {
         if (m_status.ancsConnected) {
@@ -1103,6 +1233,7 @@ void BluezTransport::subscribeAncsCharacteristic(const QString &path, bool isNot
             m_ancsDataSubscribed = true;
         if (m_ancsNotifSubscribed && m_ancsDataSubscribed && !m_status.ancsConnected) {
             m_status.ancsConnected = true;
+            unregisterAncsAdvertisement();
             emit statusChanged();
         }
     });
@@ -1257,15 +1388,43 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
             if (!info.connected && wasConnected) {
                 closeMapSession();
                 closePbapSession();
+                unregisterAncsAdvertisement();
+                m_leDialAttempted = false;
             } else if (info.connected && !wasConnected) {
+                m_leDialAttempted = false;
                 ensureProfiles();
             }
             updateDiagnostic();
             emit statusChanged();
         }
+        if (info.address == m_status.targetAddress && changed.contains("ServicesResolved") &&
+            changed.value("ServicesResolved").toBool()) {
+            refreshDevices();
+        }
         // Ignore high-frequency RSSI/ManufacturerData ticks so the device list never flickers.
         if (listRelevantChanged)
             scheduleDeviceListRebuild();
+        return;
+    }
+
+    if (interface == "org.bluez.Bearer.LE1" && senderPath == devicePathForAddress(m_status.targetAddress)) {
+        if (changed.contains("Connected")) {
+            const bool wasLe = m_leConnected;
+            m_leConnected = changed.value("Connected").toBool();
+            if (m_leConnected && !wasLe) {
+                QTimer::singleShot(600, this, &BluezTransport::refreshDevices);
+            } else if (!m_leConnected && wasLe) {
+                m_ancsNotifSubscribed = false;
+                m_ancsDataSubscribed = false;
+                m_ancsParser.reset();
+                m_leDialAttempted = false;
+                if (m_status.ancsConnected) {
+                    m_status.ancsConnected = false;
+                    emit statusChanged();
+                }
+                ensureAncsBearer();
+            }
+        }
         return;
     }
 

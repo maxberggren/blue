@@ -321,6 +321,7 @@ private slots:
         QVERIFY(QMetaType::fromType<blue::DBusInterfaceMap>().isValid());
         QVERIFY(QMetaType::fromType<blue::DBusManagedObjectMap>().isValid());
         QVERIFY(QMetaType::fromType<blue::DBusMessageListMap>().isValid());
+        QVERIFY(QMetaType::fromType<blue::DBusManufacturerData>().isValid());
     }
 
     void translatorFollowsLanguageAndPlurals() {

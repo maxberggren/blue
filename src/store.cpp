@@ -438,6 +438,57 @@ bool Store::ensureDirectThread(const QString &address, const QString &displayNam
     return ok;
 }
 
+bool Store::ensureGroupThread(const QString &title, const QStringList &recipients, QString *threadKeyOut) {
+    if (!m_db || recipients.size() < 2)
+        return false;
+    QStringList norm;
+    for (const QString &r : recipients) {
+        const QString n = normalizeAddress(r);
+        if (!n.isEmpty() && !norm.contains(n))
+            norm.append(n);
+    }
+    if (norm.size() < 2)
+        return false;
+
+    const QString cleanTitle = title.normalized(QString::NormalizationForm_C).trimmed();
+    QString key;
+    QString displayTitle;
+    if (!cleanTitle.isEmpty()) {
+        key = QStringLiteral("group:named:") + cleanTitle;
+        displayTitle = cleanTitle;
+    } else {
+        QStringList sorted = norm;
+        sorted.sort();
+        key = QStringLiteral("group:roster:") + sorted.join('|');
+        QStringList labels;
+        for (const QString &a : norm) {
+            if (const auto c = findUniqueContactForAddress(a))
+                labels.append(c->displayName);
+            else
+                labels.append(a);
+        }
+        displayTitle = labels.join(", ");
+    }
+    if (threadKeyOut)
+        *threadKeyOut = key;
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "INSERT OR IGNORE INTO threads(thread_key, title, is_group, reply_addresses, group_confirmed, last_message_ms) "
+                           "VALUES (?1, ?2, 1, ?3, 1, ?4)",
+                           -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    bindText(stmt, 1, key);
+    bindText(stmt, 2, displayTitle);
+    bindText(stmt, 3, serializeList(norm));
+    sqlite3_bind_int64(stmt, 4, QDateTime::currentMSecsSinceEpoch());
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    if (ok)
+        setThreadGroupRoster(key, norm, true);
+    return ok;
+}
+
 bool Store::recordIncomingMessage(const QString &threadKey,
                                   const QString &threadTitle,
                                   bool isGroup,

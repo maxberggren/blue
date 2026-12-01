@@ -100,6 +100,7 @@ public:
     bool toggleThreadPinned(const QString &threadKey);
     bool deleteThread(const QString &threadKey);
     bool ensureDirectThread(const QString &address, const QString &displayName, QString *threadKeyOut);
+    bool ensureGroupThread(const QString &title, const QStringList &recipients, QString *threadKeyOut);
 
     QVector<StoredThread> listThreads(const QString &filter = {}) const;
     std::optional<StoredThread> getThread(const QString &threadKey) const;

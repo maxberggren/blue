@@ -66,9 +66,12 @@ Item {
                 TextField {
                     id: recipientInput
                     Layout.fillWidth: true
-                    placeholderText: qsTr("Name, phone number, or Apple ID email")
+                    placeholderText: qsTr("Phone, Apple ID, or comma-separated group")
                     Material.roundedScale: Math.min(4, theme.radius)
-                    onTextChanged: backend.contactSearchQuery = text
+                    onTextChanged: {
+                        const parts = text.split(",")
+                        backend.contactSearchQuery = parts[parts.length - 1].trim()
+                    }
                     onAccepted: {
                         if (backend.startConversation(recipientInput.text).length > 0)
                             sheet.conversationOpened()
@@ -160,8 +163,14 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             onClicked: {
-                                if (backend.startConversation(normalized, displayName).length > 0)
+                                if (recipientInput.text.indexOf(",") >= 0) {
+                                    const parts = recipientInput.text.split(",")
+                                    parts[parts.length - 1] = " " + normalized
+                                    recipientInput.text = parts.join(",").replace(/^\s+/, "") + ", "
+                                    recipientInput.forceActiveFocus()
+                                } else if (backend.startConversation(normalized, displayName).length > 0) {
                                     sheet.conversationOpened()
+                                }
                             }
                         }
                     }

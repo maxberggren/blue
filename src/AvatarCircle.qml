@@ -22,7 +22,10 @@ Item {
 
     Image {
         anchors.fill: parent
-        source: root.avatarKey.length > 0 ? backend.avatarUrl(root.avatarKey) : ""
+        source: {
+            const _v = backend.avatarVersion
+            return root.avatarKey.length > 0 ? backend.avatarUrl(root.avatarKey) : ""
+        }
         sourceSize.width: root.size * 2
         sourceSize.height: root.size * 2
         fillMode: Image.PreserveAspectFit

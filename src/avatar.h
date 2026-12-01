@@ -1,10 +1,12 @@
 #pragma once
 
-#include <QHash>
+#include <QCache>
+#include <QColor>
 #include <QImage>
 #include <QMutex>
 #include <QQuickImageProvider>
 #include <QRectF>
+#include <QSet>
 #include <QString>
 
 namespace blue {
@@ -54,11 +56,15 @@ private:
     QString customPathFor(const QString &key) const;
     QString seedPathFor(const QString &key) const;
     QString notifPathFor(const QString &key) const;
+    void evictCacheFor(const QString &key);
 
     QString m_customDir;
     QString m_cacheDir;
     mutable QMutex m_mutex;
-    QHash<QString, QImage> m_memCache;
+    QCache<QString, QImage> m_memCache;
+    QSet<QString> m_customHashes;
+    QSet<QString> m_seedHashes;
+    QHash<QString, QString> m_seedValues;
 };
 
 // QML image provider: image://avatar/<percent-encoded-key>?v=<version>

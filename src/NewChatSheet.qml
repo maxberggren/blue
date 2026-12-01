@@ -13,8 +13,16 @@ Item {
     visible: opacity > 0.01
     Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
+    Component.onCompleted: {
+        if (open) {
+            backend.ensureContactsLoaded()
+            recipientInput.forceInputFocus()
+        }
+    }
+
     onOpenChanged: {
         if (open) {
+            backend.ensureContactsLoaded()
             recipientInput.text = ""
             backend.contactSearchQuery = ""
             contactList.currentIndex = 0

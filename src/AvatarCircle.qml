@@ -57,32 +57,36 @@ Item {
         font.weight: Font.DemiBold
     }
 
-    // Subtle edit scrim on hover when editable (active conversation header)
-    Rectangle {
+    // Subtle edit scrim on hover — lazily instantiated only when editable
+    Loader {
         anchors.fill: parent
-        radius: root.size / 2
-        color: "#88000000"
-        visible: root.editable
-        opacity: root.editable && editArea.containsMouse ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        active: root.editable
+        sourceComponent: Item {
+            Rectangle {
+                anchors.fill: parent
+                radius: root.size / 2
+                color: "#88000000"
+                opacity: editArea.containsMouse ? 1.0 : 0.0
+                Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
-        Image {
-            anchors.centerIn: parent
-            width: Math.round(root.size * 0.44)
-            height: Math.round(root.size * 0.44)
-            sourceSize.width: 32
-            sourceSize.height: 32
-            smooth: true
-            source: "image://icon/camera/ffffff"
+                Image {
+                    anchors.centerIn: parent
+                    width: Math.round(root.size * 0.44)
+                    height: Math.round(root.size * 0.44)
+                    sourceSize.width: 32
+                    sourceSize.height: 32
+                    smooth: true
+                    source: "image://icon/camera/ffffff"
+                }
+            }
+
+            MouseArea {
+                id: editArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.clicked()
+            }
         }
-    }
-
-    MouseArea {
-        id: editArea
-        anchors.fill: parent
-        enabled: root.editable
-        hoverEnabled: root.editable
-        cursorShape: root.editable ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onClicked: root.clicked()
     }
 }

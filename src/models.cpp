@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QLocale>
+#include <QSet>
 
 namespace blue {
 
@@ -60,9 +61,65 @@ QHash<int, QByteArray> ThreadListModel::roleNames() const {
 }
 
 void ThreadListModel::setThreads(QVector<StoredThread> threads) {
-    beginResetModel();
-    m_threads = std::move(threads);
-    endResetModel();
+    if (m_threads.isEmpty()) {
+        if (threads.isEmpty())
+            return;
+        beginInsertRows(QModelIndex(), 0, threads.size() - 1);
+        m_threads = std::move(threads);
+        endInsertRows();
+        return;
+    }
+
+    QSet<QString> incomingKeys;
+    incomingKeys.reserve(threads.size());
+    for (const auto &t : threads)
+        incomingKeys.insert(t.threadKey);
+
+    // 1. Remove rows no longer present.
+    for (int i = m_threads.size() - 1; i >= 0; --i) {
+        if (!incomingKeys.contains(m_threads[i].threadKey)) {
+            beginRemoveRows(QModelIndex(), i, i);
+            m_threads.removeAt(i);
+            endRemoveRows();
+        }
+    }
+
+    // 2. Reconcile order, inserts, and in-place field updates.
+    for (int target = 0; target < threads.size(); ++target) {
+        const StoredThread &inc = threads[target];
+        int cur = -1;
+        for (int j = target; j < m_threads.size(); ++j) {
+            if (m_threads[j].threadKey == inc.threadKey) {
+                cur = j;
+                break;
+            }
+        }
+        if (cur < 0) {
+            beginInsertRows(QModelIndex(), target, target);
+            m_threads.insert(target, inc);
+            endInsertRows();
+        } else {
+            if (cur != target) {
+                beginMoveRows(QModelIndex(), cur, cur, QModelIndex(), target);
+                m_threads.move(cur, target);
+                endMoveRows();
+            }
+            const StoredThread &old = m_threads[target];
+            const bool changed = old.title != inc.title ||
+                                 old.subtitle != inc.subtitle ||
+                                 old.lastPreview != inc.lastPreview ||
+                                 old.lastMessageMs != inc.lastMessageMs ||
+                                 old.unreadCount != inc.unreadCount ||
+                                 old.isGroup != inc.isGroup ||
+                                 old.groupConfirmed != inc.groupConfirmed ||
+                                 old.pinned != inc.pinned;
+            if (changed) {
+                m_threads[target] = inc;
+                const QModelIndex idx = index(target);
+                emit dataChanged(idx, idx);
+            }
+        }
+    }
 }
 
 int ThreadListModel::indexOfKey(const QString &key) const {
@@ -76,24 +133,37 @@ int MessageListModel::rowCount(const QModelIndex &parent) const {
     return parent.isValid() ? 0 : m_messages.size();
 }
 
+void MessageListModel::recomputeMeta(int fromRow) {
+    const int n = m_messages.size();
+    m_meta.resize(n);
+    const int start = qMax(0, fromRow);
+    for (int i = start; i < n; ++i)
+        m_meta[i].date = QDateTime::fromMSecsSinceEpoch(m_messages[i].timestampMs).date();
+
+    auto sameCluster = [&](int a, int b) {
+        const StoredMessage &ma = m_messages[a];
+        const StoredMessage &mb = m_messages[b];
+        if (ma.direction != mb.direction)
+            return false;
+        if (ma.direction == "in" && ma.senderAddress != mb.senderAddress)
+            return false;
+        return m_meta[a].date == m_meta[b].date && qAbs(mb.timestampMs - ma.timestampMs) <= 180000;
+    };
+
+    const int relStart = qMax(0, start - 1);
+    for (int i = relStart; i < n; ++i) {
+        m_meta[i].withPrev = i > 0 && sameCluster(i - 1, i);
+        m_meta[i].withNext = i + 1 < n && sameCluster(i, i + 1);
+        m_meta[i].showDateSeparator = (i == 0) || (m_meta[i - 1].date != m_meta[i].date);
+    }
+}
+
 QVariant MessageListModel::data(const QModelIndex &index, int role) const {
     if (!index.isValid() || index.row() < 0 || index.row() >= m_messages.size())
         return {};
     const int row = index.row();
     const StoredMessage &m = m_messages[row];
-
-    auto sameCluster = [](const StoredMessage &a, const StoredMessage &b) {
-        if (a.direction != b.direction)
-            return false;
-        if (a.direction == "in" && a.senderAddress != b.senderAddress)
-            return false;
-        const QDateTime da = QDateTime::fromMSecsSinceEpoch(a.timestampMs);
-        const QDateTime db = QDateTime::fromMSecsSinceEpoch(b.timestampMs);
-        return da.date() == db.date() && qAbs(b.timestampMs - a.timestampMs) <= 180000;
-    };
-
-    const bool withPrev = row > 0 && sameCluster(m_messages[row - 1], m);
-    const bool withNext = row + 1 < m_messages.size() && sameCluster(m, m_messages[row + 1]);
+    const RowMeta &meta = m_meta[row];
 
     switch (role) {
     case IdRole: return m.id;
@@ -105,27 +175,21 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const {
     case ReadRole: return m.read;
     case StatusRole: return m.status;
     case ShowSenderRole:
-        return m_isGroup && m.direction == "in" && !withPrev;
-    case ShowDateSeparatorRole: {
-        if (row == 0)
-            return true;
-        const QDate prevDate = QDateTime::fromMSecsSinceEpoch(m_messages[row - 1].timestampMs).date();
-        const QDate curDate = QDateTime::fromMSecsSinceEpoch(m.timestampMs).date();
-        return prevDate != curDate;
-    }
+        return m_isGroup && m.direction == "in" && !meta.withPrev;
+    case ShowDateSeparatorRole:
+        return meta.showDateSeparator;
     case DateLabelRole: {
-        const QDate curDate = QDateTime::fromMSecsSinceEpoch(m.timestampMs).date();
         const QDate today = QDate::currentDate();
-        if (curDate == today)
+        if (meta.date == today)
             return tr("Today");
-        if (curDate == today.addDays(-1))
+        if (meta.date == today.addDays(-1))
             return tr("Yesterday");
-        return QLocale().toString(curDate, QLocale::LongFormat);
+        return QLocale().toString(meta.date, QLocale::LongFormat);
     }
-    case GroupedWithPrevRole: return withPrev;
-    case GroupedWithNextRole: return withNext;
+    case GroupedWithPrevRole: return meta.withPrev;
+    case GroupedWithNextRole: return meta.withNext;
     case ShowTimestampRole:
-        return !withNext || (m.direction == "out" && m.status != "sent");
+        return !meta.withNext || (m.direction == "out" && m.status != "sent");
     default: return {};
     }
 }
@@ -150,9 +214,46 @@ QHash<int, QByteArray> MessageListModel::roleNames() const {
 }
 
 void MessageListModel::setMessages(QVector<StoredMessage> messages, bool isGroup) {
+    // Fast path: same thread with in-place status/read updates and/or appended tail.
+    if (m_isGroup == isGroup && !m_messages.isEmpty() && messages.size() >= m_messages.size()) {
+        bool prefixMatch = true;
+        for (int i = 0; i < m_messages.size(); ++i) {
+            if (m_messages[i].id != messages[i].id) {
+                prefixMatch = false;
+                break;
+            }
+        }
+        if (prefixMatch) {
+            const int oldCount = m_messages.size();
+            for (int i = 0; i < oldCount; ++i) {
+                if (m_messages[i].status != messages[i].status ||
+                    m_messages[i].read != messages[i].read ||
+                    m_messages[i].body != messages[i].body ||
+                    m_messages[i].senderName != messages[i].senderName) {
+                    m_messages[i] = messages[i];
+                    const QModelIndex idx = index(i);
+                    emit dataChanged(idx, idx);
+                }
+            }
+            if (messages.size() > oldCount) {
+                beginInsertRows(QModelIndex(), oldCount, messages.size() - 1);
+                for (int i = oldCount; i < messages.size(); ++i)
+                    m_messages.append(messages[i]);
+                recomputeMeta(oldCount);
+                endInsertRows();
+                if (oldCount > 0) {
+                    const QModelIndex prev = index(oldCount - 1);
+                    emit dataChanged(prev, prev, {GroupedWithNextRole, ShowTimestampRole});
+                }
+            }
+            return;
+        }
+    }
+
     beginResetModel();
     m_messages = std::move(messages);
     m_isGroup = isGroup;
+    recomputeMeta(0);
     endResetModel();
 }
 

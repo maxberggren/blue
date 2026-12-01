@@ -1,8 +1,10 @@
 // blue — iMessage, SMS and RCS over Bluetooth from your iPhone on Omarchy.
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QStandardPaths>
 #include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -51,13 +53,20 @@ const char *optionValue(int argc, char **argv, const char *name) {
     return nullptr;
 }
 
+QString defaultDbPath() {
+    QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (dataDir.isEmpty())
+        dataDir = QDir::homePath() + "/.local/share/blue";
+    return dataDir + "/blue.db";
+}
+
 int cmdThreads(int argc, char **argv) {
-    qputenv("QT_QPA_PLATFORM", "offscreen");
-    QGuiApplication app(argc, argv);
+    QCoreApplication app(argc, argv);
     app.setApplicationName("blue");
-    blue::Backend backend;
+    blue::Store store;
+    store.open(defaultDbPath());
     const bool json = hasFlag(argc, argv, "--json");
-    const auto threads = backend.store().listThreads();
+    const auto threads = store.listThreads();
     if (json) {
         QJsonArray arr;
         for (const auto &t : threads) {
@@ -81,12 +90,12 @@ int cmdThreads(int argc, char **argv) {
 }
 
 int cmdContacts(int argc, char **argv) {
-    qputenv("QT_QPA_PLATFORM", "offscreen");
-    QGuiApplication app(argc, argv);
+    QCoreApplication app(argc, argv);
     app.setApplicationName("blue");
-    blue::Backend backend;
+    blue::Store store;
+    store.open(defaultDbPath());
     const bool json = hasFlag(argc, argv, "--json");
-    const auto contacts = backend.store().listContacts();
+    const auto contacts = store.listContacts();
     if (json) {
         QJsonArray arr;
         for (const auto &c : contacts) {

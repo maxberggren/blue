@@ -61,35 +61,42 @@ RgbF lerpRgb(const RgbF &a, const RgbF &b, double t) {
     return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
 }
 
-inline double hash2D(int ix, int iy, quint32 seed) {
+inline float hash2Df(int ix, int iy, quint32 seed) {
     quint32 h = quint32(ix) * 374761393u + quint32(iy) * 668265263u + seed * 1442695041u;
     h = (h ^ (h >> 13)) * 1274126177u;
-    return double((h ^ (h >> 16)) & 0xFFFFu) / 65535.0;
+    return float((h ^ (h >> 16)) & 0xFFFFu) * (1.0f / 65535.0f);
 }
 
-double valueNoise(double x, double y, quint32 seed) {
-    const int ix = int(std::floor(x));
-    const int iy = int(std::floor(y));
-    const double fx = x - ix;
-    const double fy = y - iy;
-    const double ux = fx * fx * (3.0 - 2.0 * fx);
-    const double uy = fy * fy * (3.0 - 2.0 * fy);
-
-    const double a = hash2D(ix, iy, seed);
-    const double b = hash2D(ix + 1, iy, seed);
-    const double c = hash2D(ix, iy + 1, seed);
-    const double d = hash2D(ix + 1, iy + 1, seed);
-    return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy;
+inline int fastFloor(float x) {
+    const int i = int(x);
+    return x < float(i) ? i - 1 : i;
 }
 
-double fbm(double x, double y, quint32 seed) {
-    double v = 0.0;
-    double amp = 0.52;
-    double freq = 1.0;
-    for (int i = 0; i < 4; ++i) {
-        v += amp * valueNoise(x * freq, y * freq, seed + quint32(i * 97));
-        freq *= 2.03;
-        amp *= 0.5;
+float valueNoiseF(float x, float y, quint32 seed) {
+    const int ix = fastFloor(x);
+    const int iy = fastFloor(y);
+    const float fx = x - float(ix);
+    const float fy = y - float(iy);
+    const float ux = fx * fx * (3.0f - 2.0f * fx);
+    const float uy = fy * fy * (3.0f - 2.0f * fy);
+
+    const float a = hash2Df(ix, iy, seed);
+    const float b = hash2Df(ix + 1, iy, seed);
+    const float c = hash2Df(ix, iy + 1, seed);
+    const float d = hash2Df(ix + 1, iy + 1, seed);
+    const float ab = a + (b - a) * ux;
+    const float cd = c + (d - c) * ux;
+    return ab + (cd - ab) * uy;
+}
+
+float fbm3(float x, float y, quint32 seed) {
+    float v = 0.0f;
+    float amp = 0.56f;
+    float freq = 1.0f;
+    for (int i = 0; i < 3; ++i) {
+        v += amp * valueNoiseF(x * freq, y * freq, seed + quint32(i * 97));
+        freq *= 2.03f;
+        amp *= 0.5f;
     }
     return v;
 }
@@ -137,7 +144,8 @@ QString canonicalAvatarKey(const QString &raw) {
 
 } // namespace
 
-AvatarManager::AvatarManager(const QString &dataDir) {
+AvatarManager::AvatarManager(const QString &dataDir)
+    : m_memCache(160) {
     QString base = dataDir;
     if (base.isEmpty()) {
         base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -154,6 +162,35 @@ AvatarManager::AvatarManager(const QString &dataDir) {
     QDir().mkpath(m_cacheDir);
     QFile::setPermissions(m_customDir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     QFile::setPermissions(m_cacheDir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+
+    // Pre-scan existing custom photos & randomized seeds once so UI checks are O(1) in RAM.
+    const QStringList entries = QDir(m_customDir).entryList(QDir::Files);
+    for (const QString &name : entries) {
+        if (name.endsWith(QStringLiteral(".png"))) {
+            m_customHashes.insert(name.left(name.size() - 4));
+        } else if (name.endsWith(QStringLiteral(".seed"))) {
+            const QString h = name.left(name.size() - 5);
+            m_seedHashes.insert(h);
+            QFile sf(m_customDir + "/" + name);
+            if (sf.open(QIODevice::ReadOnly)) {
+                const QString saved = QString::fromUtf8(sf.readAll()).trimmed();
+                if (!saved.isEmpty())
+                    m_seedValues.insert(h, saved);
+            }
+        }
+    }
+}
+
+void AvatarManager::evictCacheFor(const QString &key) {
+    const QString canonical = canonicalAvatarKey(key);
+    const QString prefix1 = key + QLatin1Char('|');
+    const QString prefix2 = canonical + QLatin1Char('|');
+    QMutexLocker lock(&m_mutex);
+    const QStringList keys = m_memCache.keys();
+    for (const QString &ck : keys) {
+        if (ck.startsWith(prefix1) || ck.startsWith(prefix2))
+            m_memCache.remove(ck);
+    }
 }
 
 QString AvatarManager::keyHash(const QString &key) {
@@ -176,13 +213,17 @@ QString AvatarManager::notifPathFor(const QString &key) const {
 bool AvatarManager::hasCustomAvatar(const QString &key) const {
     if (key.isEmpty())
         return false;
-    return QFileInfo::exists(customPathFor(key));
+    const QString h = keyHash(key);
+    QMutexLocker lock(&m_mutex);
+    return m_customHashes.contains(h);
 }
 
 bool AvatarManager::hasCustomOverride(const QString &key) const {
     if (key.isEmpty())
         return false;
-    return QFileInfo::exists(customPathFor(key)) || QFileInfo::exists(seedPathFor(key));
+    const QString h = keyHash(key);
+    QMutexLocker lock(&m_mutex);
+    return m_customHashes.contains(h) || m_seedHashes.contains(h);
 }
 
 bool AvatarManager::setCustomAvatar(const QString &key,
@@ -229,8 +270,11 @@ bool AvatarManager::setCustomAvatar(const QString &key,
     }
 
     QFile::remove(notifPathFor(key));
-    QMutexLocker lock(&m_mutex);
-    m_memCache.clear();
+    {
+        QMutexLocker lock(&m_mutex);
+        m_customHashes.insert(keyHash(key));
+    }
+    evictCacheFor(key);
     return true;
 }
 
@@ -241,14 +285,20 @@ bool AvatarManager::randomizeSmokeAvatar(const QString &key) {
     QFile f(path);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
         return false;
-    const QByteArray seed = ("seed:" + QUuid::createUuid().toString(QUuid::WithoutBraces)).toUtf8();
-    f.write(seed);
+    const QString seedStr = QStringLiteral("seed:") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    f.write(seedStr.toUtf8());
     f.close();
     QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     QFile::remove(customPathFor(key));
     QFile::remove(notifPathFor(key));
-    QMutexLocker lock(&m_mutex);
-    m_memCache.clear();
+    {
+        const QString h = keyHash(key);
+        QMutexLocker lock(&m_mutex);
+        m_customHashes.remove(h);
+        m_seedHashes.insert(h);
+        m_seedValues.insert(h, seedStr);
+    }
+    evictCacheFor(key);
     return true;
 }
 
@@ -258,8 +308,14 @@ bool AvatarManager::clearCustomAvatar(const QString &key) {
     const bool removedPng = QFile::remove(customPathFor(key));
     const bool removedSeed = QFile::remove(seedPathFor(key));
     QFile::remove(notifPathFor(key));
-    QMutexLocker lock(&m_mutex);
-    m_memCache.clear();
+    {
+        const QString h = keyHash(key);
+        QMutexLocker lock(&m_mutex);
+        m_customHashes.remove(h);
+        m_seedHashes.remove(h);
+        m_seedValues.remove(h);
+    }
+    evictCacheFor(key);
     return removedPng || removedSeed;
 }
 
@@ -288,51 +344,66 @@ QImage AvatarManager::generateFrozenSmoke(const QString &seedKey, int sizePx, bo
     const double oy = rng.pick(0.0, 20.0);
     const quint32 noiseSeed = quint32(rng.pick(1.0, 9999.0));
 
-    const double cosA = std::cos(angle);
-    const double sinA = std::sin(angle);
-    const double cosS = std::cos(streakAngle);
-    const double sinS = std::sin(streakAngle);
+    const float cosA = float(std::cos(angle));
+    const float sinA = float(std::sin(angle));
+    const float cosS = float(std::cos(streakAngle));
+    const float sinS = float(std::sin(streakAngle));
+    const float oxF = float(ox);
+    const float oyF = float(oy);
+    const float streakOffF = float(streakOffset);
 
-    QImage img(s, s, QImage::Format_ARGB32_Premultiplied);
-    for (int y = 0; y < s; ++y) {
-        auto *scan = reinterpret_cast<QRgb *>(img.scanLine(y));
-        const double ny = (double(y) / double(s) - 0.5) * 2.0;
-        for (int x = 0; x < s; ++x) {
-            const double nx = (double(x) / double(s) - 0.5) * 2.0;
+    // Render low-frequency domain-warped smoke at compact resolution (<= 36px) in float,
+    // smoothly upscale to s x s, then apply crisp monochrome grain at full resolution.
+    const int lowS = std::min(s, 36);
+    QImage lowImg(lowS, lowS, QImage::Format_ARGB32_Premultiplied);
+    const float invLowS = 2.0f / float(lowS);
 
-            // Rotate coordinates per person so wisps flow along a unique axis.
-            const double rx = nx * cosA - ny * sinA;
-            const double ry = nx * sinA + ny * cosA;
+    for (int y = 0; y < lowS; ++y) {
+        auto *scan = reinterpret_cast<QRgb *>(lowImg.scanLine(y));
+        const float ny = float(y) * invLowS - 1.0f;
+        for (int x = 0; x < lowS; ++x) {
+            const float nx = float(x) * invLowS - 1.0f;
 
-            // Domain-warped fBM creates silky, frozen-smoke tendrils.
-            const double wx = fbm(rx * 1.45 + ox, ry * 1.45 + oy, noiseSeed);
-            const double wy = fbm(rx * 1.45 + ox + 5.2, ry * 1.45 + oy + 1.3, noiseSeed + 17u);
-            const double wisp = fbm(rx * 1.65 + (wx - 0.5) * 1.85 + ox,
-                                    ry * 1.65 + (wy - 0.5) * 1.85 + oy,
+            const float rx = nx * cosA - ny * sinA;
+            const float ry = nx * sinA + ny * cosA;
+
+            const float wx = fbm3(rx * 1.45f + oxF, ry * 1.45f + oyF, noiseSeed);
+            const float wy = fbm3(rx * 1.45f + oxF + 5.2f, ry * 1.45f + oyF + 1.3f, noiseSeed + 17u);
+            const float wisp = fbm3(rx * 1.65f + (wx - 0.5f) * 1.85f + oxF,
+                                    ry * 1.65f + (wy - 0.5f) * 1.85f + oyF,
                                     noiseSeed + 41u);
 
-            // Base blend: deep shadow c3 -> main body c1 -> luminous wisp c2.
-            RgbF col = lerpRgb(c3, c1, std::clamp(wisp * 1.45, 0.0, 1.0));
-            const double hiMask = std::clamp((wisp - 0.48) * 2.2, 0.0, 1.0);
+            RgbF col = lerpRgb(c3, c1, std::clamp(double(wisp) * 1.45, 0.0, 1.0));
+            const double hiMask = std::clamp((double(wisp) - 0.48) * 2.2, 0.0, 1.0);
             col = lerpRgb(col, c2, hiMask * 0.82);
 
-            // Distant-hue accent streak (Soffa's s4 wisp) warped softly by smoke.
-            const double sx = nx * cosS - ny * sinS;
-            const double sy = nx * sinS + ny * cosS + (wx - 0.5) * 0.45 - streakOffset;
-            const double streak = std::exp(-(sy * sy) * 14.0) * std::exp(-(sx * sx) * 1.6);
-            col = lerpRgb(col, c4, std::clamp(streak * 0.62, 0.0, 0.68));
+            const float sx = nx * cosS - ny * sinS;
+            const float sy = nx * sinS + ny * cosS + (wx - 0.5f) * 0.45f - streakOffF;
+            const float streak = std::exp(-(sy * sy) * 14.0f - (sx * sx) * 1.6f);
+            col = lerpRgb(col, c4, std::clamp(double(streak) * 0.62, 0.0, 0.68));
 
-            // Gentle vignette for depth + readability of centered initials.
-            const double r2 = nx * nx + ny * ny;
-            const double vig = 1.0 - std::clamp(r2 * 0.20, 0.0, 0.24);
-
-            // Crisp monochrome film grain overlay.
-            const double grain = (hash2D(x, y, noiseSeed + 313u) - 0.5) * 0.13;
-
-            const int ri = std::clamp(int((col.r * vig + grain) * 255.0), 0, 255);
-            const int gi = std::clamp(int((col.g * vig + grain) * 255.0), 0, 255);
-            const int bi = std::clamp(int((col.b * vig + grain) * 255.0), 0, 255);
+            const float vig = 1.0f - std::clamp((nx * nx + ny * ny) * 0.20f, 0.0f, 0.24f);
+            const int ri = std::clamp(int(col.r * vig * 255.0), 0, 255);
+            const int gi = std::clamp(int(col.g * vig * 255.0), 0, 255);
+            const int bi = std::clamp(int(col.b * vig * 255.0), 0, 255);
             scan[x] = qRgba(ri, gi, bi, 255);
+        }
+    }
+
+    QImage img = (lowS == s)
+        ? lowImg
+        : lowImg.scaled(s, s, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+
+    // Crisp monochrome film grain overlay at full target resolution.
+    for (int y = 0; y < s; ++y) {
+        auto *scan = reinterpret_cast<QRgb *>(img.scanLine(y));
+        for (int x = 0; x < s; ++x) {
+            const int g = int((hash2Df(x, y, noiseSeed + 313u) - 0.5f) * 33.0f);
+            const QRgb p = scan[x];
+            scan[x] = qRgba(std::clamp(qRed(p) + g, 0, 255),
+                            std::clamp(qGreen(p) + g, 0, 255),
+                            std::clamp(qBlue(p) + g, 0, 255),
+                            255);
         }
     }
 
@@ -341,34 +412,30 @@ QImage AvatarManager::generateFrozenSmoke(const QString &seedKey, int sizePx, bo
 
 QImage AvatarManager::renderAvatar(const QString &key, int sizePx, const QString &initials, bool drawInitials) {
     const int s = std::clamp(sizePx, 32, 256);
-    const QString cacheKey = QStringLiteral("%1|%2|%3|%4").arg(key).arg(s).arg(initials).arg(drawInitials ? 1 : 0);
+    const QString canonical = canonicalAvatarKey(key);
+    const QString cacheKey = QStringLiteral("%1|%2|%3|%4").arg(canonical).arg(s).arg(initials).arg(drawInitials ? 1 : 0);
 
+    bool hasCustom = false;
+    QString savedSeed;
     {
         QMutexLocker lock(&m_mutex);
-        if (m_memCache.contains(cacheKey))
-            return m_memCache.value(cacheKey);
+        if (const QImage *hit = m_memCache.object(cacheKey))
+            return *hit;
+        const QString h = keyHash(canonical);
+        hasCustom = m_customHashes.contains(h);
+        if (!hasCustom)
+            savedSeed = m_seedValues.value(h);
     }
 
     QImage out;
-    const QString customPath = customPathFor(key);
-    if (QFileInfo::exists(customPath)) {
-        QImage custom(customPath);
+    if (hasCustom) {
+        QImage custom(customPathFor(canonical));
         if (!custom.isNull())
             out = applyCircularMask(centerCropSquare(custom, s));
     }
 
     if (out.isNull()) {
-        QString smokeSeed = key;
-        const QString sp = seedPathFor(key);
-        if (QFileInfo::exists(sp)) {
-            QFile sf(sp);
-            if (sf.open(QIODevice::ReadOnly)) {
-                const QString saved = QString::fromUtf8(sf.readAll()).trimmed();
-                if (!saved.isEmpty())
-                    smokeSeed = saved;
-            }
-        }
-        out = generateFrozenSmoke(smokeSeed, s, true);
+        out = generateFrozenSmoke(savedSeed.isEmpty() ? canonical : savedSeed, s, true);
         if (drawInitials && !initials.isEmpty()) {
             QPainter p(&out);
             p.setRenderHint(QPainter::Antialiasing, true);
@@ -385,10 +452,10 @@ QImage AvatarManager::renderAvatar(const QString &key, int sizePx, const QString
         }
     }
 
-    QMutexLocker lock(&m_mutex);
-    if (m_memCache.size() > 160)
-        m_memCache.clear();
-    m_memCache.insert(cacheKey, out);
+    {
+        QMutexLocker lock(&m_mutex);
+        m_memCache.insert(cacheKey, new QImage(out));
+    }
     return out;
 }
 

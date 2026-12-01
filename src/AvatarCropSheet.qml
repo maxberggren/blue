@@ -143,6 +143,8 @@ Item {
                 Image {
                     id: photo
                     source: sheet.imageUrl
+                    sourceSize.width: 1024
+                    sourceSize.height: 1024
                     autoTransform: true
                     asynchronous: true
                     cache: false

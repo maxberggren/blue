@@ -117,8 +117,8 @@ public:
     QString deviceSearchQuery() const { return m_deviceSearchQuery; }
     void setDeviceSearchQuery(const QString &q);
 
-    int totalUnread() const { return m_store.totalUnreadCount(); }
-    int contactCount() const { return m_store.contactCount(); }
+    int totalUnread() const { return m_totalUnread; }
+    int contactCount() const { return m_contactCount; }
 
     bool notificationsEnabled() const { return m_notificationsEnabled; }
     void setNotificationsEnabled(bool enabled);
@@ -163,6 +163,7 @@ public:
 
     Q_INVOKABLE void setWindowFocused(bool focused);
     Q_INVOKABLE void dismissNotice();
+    Q_INVOKABLE void ensureContactsLoaded();
     Q_INVOKABLE void zoomIn();
     Q_INVOKABLE void zoomOut();
     Q_INVOKABLE void resetZoom();
@@ -241,6 +242,11 @@ private:
     QString m_pairingDeviceName;
     QString m_pairingPasskey;
     QTimer m_noticeTimer;
+    QTimer m_backfillReloadTimer;
+    bool m_backfillReloadActive = false;
+    bool m_contactsLoaded = false;
+    int m_totalUnread = 0;
+    int m_contactCount = 0;
 
     QHash<QString, qint64> m_pendingSends; // requestId -> messageId
     QHash<QString, QString> m_drafts;      // threadKey -> unsent draft text

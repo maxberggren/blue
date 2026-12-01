@@ -69,6 +69,10 @@ bool Store::open(const QString &dbPath, QString *errorOut) {
 
     const char *schema = R"SQL(
         PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        PRAGMA temp_store = MEMORY;
+        PRAGMA cache_size = -8000;
+        PRAGMA mmap_size = 67108864;
         PRAGMA foreign_keys = ON;
 
         CREATE TABLE IF NOT EXISTS meta (
@@ -91,6 +95,7 @@ bool Store::open(const QString &dbPath, QString *errorOut) {
             kind TEXT NOT NULL,
             label TEXT NOT NULL DEFAULT ''
         );
+        CREATE INDEX IF NOT EXISTS idx_endpoints_contact ON contact_endpoints(contact_id);
         CREATE INDEX IF NOT EXISTS idx_endpoints_norm ON contact_endpoints(normalized);
         CREATE INDEX IF NOT EXISTS idx_endpoints_digits ON contact_endpoints(last_digits);
 
@@ -119,15 +124,20 @@ bool Store::open(const QString &dbPath, QString *errorOut) {
             status TEXT NOT NULL DEFAULT 'received',
             map_handle TEXT NOT NULL DEFAULT ''
         );
+        CREATE INDEX IF NOT EXISTS idx_threads_order ON threads(pinned DESC, last_message_ms DESC);
         CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_key, timestamp_ms, id);
         CREATE INDEX IF NOT EXISTS idx_messages_handle ON messages(map_handle);
+        CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages(thread_key) WHERE read = 0;
     )SQL";
 
     if (!exec(schema, errorOut)) {
         close();
         return false;
     }
-    mergeDuplicateDirectThreads();
+    if (meta(QStringLiteral("threads_merged_v1")) != QStringLiteral("1")) {
+        mergeDuplicateDirectThreads();
+        setMeta(QStringLiteral("threads_merged_v1"), QStringLiteral("1"));
+    }
     return true;
 }
 
@@ -394,20 +404,29 @@ QVector<StoredContact> Store::listContacts(const QString &query) const {
     if (out.isEmpty())
         return out;
 
+    QStringList idStrs;
+    idStrs.reserve(out.size());
+    for (const StoredContact &c : out)
+        idStrs.append(QString::number(c.id));
+
+    const QString epSql = QStringLiteral(
+        "SELECT contact_id, raw_address, normalized, kind, label "
+        "FROM contact_endpoints WHERE contact_id IN (%1) ORDER BY id")
+        .arg(idStrs.join(QLatin1Char(',')));
+
     sqlite3_stmt *epStmt = nullptr;
-    if (sqlite3_prepare_v2(m_db,
-                           "SELECT contact_id, raw_address, normalized, kind, label FROM contact_endpoints ORDER BY id",
-                           -1, &epStmt, nullptr) == SQLITE_OK) {
+    if (sqlite3_prepare_v2(m_db, epSql.toUtf8().constData(), -1, &epStmt, nullptr) == SQLITE_OK) {
         while (sqlite3_step(epStmt) == SQLITE_ROW) {
             const qint64 cid = sqlite3_column_int64(epStmt, 0);
-            if (!idxById.contains(cid))
+            auto it = idxById.constFind(cid);
+            if (it == idxById.constEnd())
                 continue;
             ContactEndpoint ep;
             ep.rawAddress = colText(epStmt, 1);
             ep.normalized = colText(epStmt, 2);
             ep.kind = colText(epStmt, 3);
             ep.label = colText(epStmt, 4);
-            out[idxById.value(cid)].endpoints.append(ep);
+            out[it.value()].endpoints.append(ep);
         }
         sqlite3_finalize(epStmt);
     }

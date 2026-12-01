@@ -4,6 +4,7 @@
 #include "transport.h"
 
 #include <QAbstractListModel>
+#include <QDate>
 
 namespace blue {
 
@@ -68,7 +69,16 @@ public:
     void setMessages(QVector<StoredMessage> messages, bool isGroup);
 
 private:
+    struct RowMeta {
+        QDate date;
+        bool withPrev = false;
+        bool withNext = false;
+        bool showDateSeparator = false;
+    };
+    void recomputeMeta(int fromRow = 0);
+
     QVector<StoredMessage> m_messages;
+    QVector<RowMeta> m_meta;
     bool m_isGroup = false;
 };
 

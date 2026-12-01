@@ -20,6 +20,8 @@ Item {
     property bool goneFired: false
     property var onGoneFn: null
 
+    signal finished()
+
     function rnd(a, b) {
         return a + Math.random() * (b - a)
     }
@@ -127,6 +129,7 @@ Item {
                     root.onGoneFn = null
                     fn()
                 }
+                root.finished()
                 return
             }
             canvas.requestPaint()

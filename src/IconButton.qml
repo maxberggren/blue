@@ -46,7 +46,7 @@ Item {
         Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
 
         RotationAnimator on rotation {
-            running: root.spinning
+            running: root.spinning && root.visible
             from: 0
             to: 360
             duration: 900

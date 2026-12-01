@@ -407,6 +407,8 @@ void BluezTransport::setTargetDevice(const QString &address, const QString &name
     m_status.targetAddress = upper;
     m_status.targetName = name;
     m_reconnectTimer.setInterval(5000);
+    if (m_started && !upper.isEmpty() && !m_reconnectTimer.isActive())
+        m_reconnectTimer.start();
 
     const QString path = devicePathForAddress(upper);
     m_status.classicConnected = !path.isEmpty() && m_deviceByPath.value(path).connected;
@@ -590,10 +592,17 @@ void BluezTransport::onReconnectTick() {
         return;
     if (!m_status.obexAvailable)
         checkObexAvailability();
-    if (m_status.targetAddress.isEmpty())
+    if (m_status.targetAddress.isEmpty()) {
+        m_reconnectTimer.stop();
         return;
+    }
     if (!m_status.classicConnected) {
         attemptClassicReconnect();
+        return;
+    }
+    if (m_status.obexAvailable && m_status.mapConnected && m_status.pbapConnected &&
+        (m_status.ancsConnected || m_leDialAttempted)) {
+        m_reconnectTimer.stop();
         return;
     }
     ensureProfiles();
@@ -724,6 +733,8 @@ void BluezTransport::closeMapSession() {
         updateDiagnostic();
         emit statusChanged();
     }
+    if (m_started && !m_status.targetAddress.isEmpty() && !m_reconnectTimer.isActive())
+        m_reconnectTimer.start();
 }
 
 void BluezTransport::openPbapSession() {
@@ -821,8 +832,12 @@ void BluezTransport::nudgeReconnect() {
     if (!m_status.classicConnected) {
         m_classicBackoffMs = 5000;
         m_nextClassicDialMs = 0;
+        if (!m_reconnectTimer.isActive())
+            m_reconnectTimer.start();
         attemptClassicReconnect();
     } else if (!m_status.mapConnected || !m_status.pbapConnected || !m_status.ancsConnected) {
+        if (!m_reconnectTimer.isActive())
+            m_reconnectTimer.start();
         ensureProfiles();
     }
 }

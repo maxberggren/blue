@@ -76,6 +76,18 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     m_noticeTimer.setSingleShot(true);
     connect(&m_noticeTimer, &QTimer::timeout, this, &Backend::dismissNotice);
 
+    m_backfillReloadTimer.setSingleShot(true);
+    m_backfillReloadTimer.setInterval(25);
+    connect(&m_backfillReloadTimer, &QTimer::timeout, this, [this] {
+        const bool reloadActive = m_backfillReloadActive;
+        m_backfillReloadActive = false;
+        reloadThreads();
+        if (m_activeThreadKey.isEmpty() && !m_threadsModel.threads().isEmpty())
+            selectThread(m_threadsModel.threads().first().threadKey);
+        else if (reloadActive)
+            reloadActiveMessages();
+    });
+
     connect(&m_filePicker, &PortalFilePicker::imagePicked, this, [this](const QString &key, const QString &path) {
         QImageReader probe(path);
         if (!probe.canRead()) {
@@ -86,8 +98,8 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     });
     connect(&m_filePicker, &PortalFilePicker::failed, this, [this](const QString &err) { setNotice(err); });
 
+    m_contactCount = m_store.contactCount();
     reloadThreads();
-    reloadContacts();
     if (!m_threadsModel.threads().isEmpty())
         selectThread(m_threadsModel.threads().first().threadKey);
 }
@@ -337,7 +349,16 @@ void Backend::resetZoom() {
 }
 
 void Backend::reloadThreads() {
-    m_threadsModel.setThreads(m_store.listThreads(m_searchQuery));
+    auto threads = m_store.listThreads(m_searchQuery);
+    if (m_searchQuery.trimmed().isEmpty()) {
+        int unread = 0;
+        for (const auto &t : threads)
+            unread += t.unreadCount;
+        m_totalUnread = unread;
+    } else {
+        m_totalUnread = m_store.totalUnreadCount();
+    }
+    m_threadsModel.setThreads(std::move(threads));
     if (!m_activeThreadKey.isEmpty())
         m_activeThread = m_store.getThread(m_activeThreadKey);
     emit dataChanged();
@@ -356,8 +377,15 @@ void Backend::reloadActiveMessages() {
 }
 
 void Backend::reloadContacts() {
+    m_contactsLoaded = true;
+    m_contactCount = m_store.contactCount();
     m_contactsModel.setContacts(m_store.listContacts(m_contactSearchQuery));
     emit dataChanged();
+}
+
+void Backend::ensureContactsLoaded() {
+    if (!m_contactsLoaded)
+        reloadContacts();
 }
 
 void Backend::selectThread(const QString &threadKey) {
@@ -365,9 +393,16 @@ void Backend::selectThread(const QString &threadKey) {
         return;
     m_activeThreadKey = threadKey;
     m_activeThread = m_store.getThread(threadKey);
+    const bool needRead = m_windowFocused && m_activeThread && m_activeThread->unreadCount > 0;
+    if (needRead) {
+        const QStringList handles = m_store.markThreadRead(threadKey);
+        if (!m_demoMode && m_transport) {
+            for (const QString &h : handles)
+                m_transport->markMessageRead(h);
+        }
+        reloadThreads();
+    }
     reloadActiveMessages();
-    if (m_windowFocused && m_activeThread && m_activeThread->unreadCount > 0)
-        markActiveRead();
 }
 
 void Backend::selectNextThread() {
@@ -774,11 +809,18 @@ void Backend::onIncomingMessage(const IncomingMessage &msg) {
     if (!inserted)
         return;
 
-    reloadThreads();
-    if (m_activeThreadKey.isEmpty())
-        selectThread(threadKey);
-    else if (threadKey == m_activeThreadKey)
-        reloadActiveMessages();
+    if (msg.fromBackfill) {
+        if (m_activeThreadKey.isEmpty() || threadKey == m_activeThreadKey)
+            m_backfillReloadActive = true;
+        if (!m_backfillReloadTimer.isActive())
+            m_backfillReloadTimer.start();
+    } else {
+        reloadThreads();
+        if (m_activeThreadKey.isEmpty())
+            selectThread(threadKey);
+        else if (threadKey == m_activeThreadKey)
+            reloadActiveMessages();
+    }
 
     if (autoRead && !msg.read && !msg.mapHandle.isEmpty() && m_transport && !m_demoMode) {
         // Delay MAP read acknowledgement slightly so ANCS metadata settles first.
@@ -813,13 +855,15 @@ void Backend::onMessageReadExternally(const QString &mapHandle) {
 void Backend::onContactsSynced(const QVector<ContactRecord> &contacts) {
     if (!contacts.isEmpty()) {
         m_store.replaceContacts(contacts);
-        reloadContacts();
+        m_contactCount = m_store.contactCount();
+        if (m_contactsLoaded)
+            reloadContacts();
         reloadThreads();
         m_contactsSyncStatus = tr("Synced %n contacts from iPhone", "", contacts.size());
-    } else if (m_store.contactCount() == 0) {
+    } else if (m_contactCount == 0) {
         m_contactsSyncStatus = tr("No contacts returned — check Sync Contacts on your iPhone.");
     } else {
-        m_contactsSyncStatus = tr("%n contacts synced", "", m_store.contactCount());
+        m_contactsSyncStatus = tr("%n contacts synced", "", m_contactCount);
     }
     emit contactsSyncStatusChanged();
 }

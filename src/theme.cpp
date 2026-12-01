@@ -73,10 +73,6 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
             emit changed();
         }
     });
-    m_roundingPoll.setInterval(1000);
-    connect(&m_roundingPoll, &QTimer::timeout, this, &Theme::refreshRounding);
-    if (!m_hyprctl.isEmpty())
-        m_roundingPoll.start();
     reload();
 }
 
@@ -128,6 +124,8 @@ int Theme::materialScale() const {
 }
 
 QString Theme::hex(const QString &color) const {
+    if (color.size() == 7 && color[0] == QLatin1Char('#'))
+        return color.mid(1);
     QColor c(color);
     if (!c.isValid())
         return QStringLiteral("ffffff");
@@ -198,7 +196,8 @@ void Theme::reload() {
     while (!QFileInfo::exists(ancestor) && ancestor != "/")
         ancestor = QFileInfo(ancestor).absolutePath();
     QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
-                           m_directory + "/theme", m_directory + "/theme/colors.toml"};
+                           m_directory + "/theme", m_directory + "/theme/colors.toml",
+                           QDir::homePath() + "/.config/hypr/hyprland.conf"};
     candidates.removeDuplicates();
     for (const auto &path : candidates)
         if (QFileInfo::exists(path))

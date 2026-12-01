@@ -71,7 +71,8 @@ ApplicationWindow {
             const rw = Math.max(24, item.width - 12)
             const rh = Math.max(24, item.height)
             win.poofingHiddenKey = k
-            poofOverlay.trigger(pt.x, pt.y, rw, rh, backend.avatarColors(k), function() {
+            poofLoader.active = true
+            poofLoader.item.trigger(pt.x, pt.y, rw, rh, backend.avatarColors(k), function() {
                 win.poofingKey = ""
                 win.poofingHiddenKey = ""
                 backend.deleteThread(k)
@@ -157,7 +158,7 @@ ApplicationWindow {
         sequence: "Escape"
         context: Qt.ApplicationShortcut
         onActivated: {
-            if (avatarCropSheet.open) avatarCropSheet.open = false
+            if (avatarCropLoader.item && avatarCropLoader.item.open) avatarCropLoader.item.open = false
             else if (win.confirmDeleteKey.length > 0) win.confirmDeleteKey = ""
             else if (win.helpVisible) win.helpVisible = false
             else if (win.newChatVisible) win.newChatVisible = false
@@ -1117,7 +1118,7 @@ ApplicationWindow {
                                          : theme.textMuted
 
                                     SequentialAnimation on opacity {
-                                        running: (backend.classicConnected && !backend.mapConnected) || backend.scanning
+                                        running: sidebar.expandedOpacity > 0.01 && ((backend.classicConnected && !backend.mapConnected) || backend.scanning)
                                         loops: Animation.Infinite
                                         NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
                                         NumberAnimation { to: 1.0; duration: 700; easing.type: Easing.InOutSine }
@@ -1512,30 +1513,33 @@ ApplicationWindow {
                                                 Layout.alignment: outgoing ? Qt.AlignRight : Qt.AlignLeft
                                                 spacing: 6
 
-                                                // Hover timestamp + copy action (left of outgoing bubble)
-                                                Label {
+                                                // Lazy hover timestamp + copy action (left of outgoing bubble)
+                                                Loader {
                                                     visible: outgoing
-                                                    opacity: bubbleHover.hovered ? 0.85 : 0.0
-                                                    font.pixelSize: 10
-                                                    font.features: ({ "tnum": 1 })
-                                                    color: theme.textMuted
-                                                    text: {
-                                                        const _lang = translator.language
-                                                        return backend.formatTimestamp(timestampMs)
+                                                    active: outgoing && bubbleHover.hovered
+                                                    sourceComponent: Row {
+                                                        spacing: 6
+                                                        Label {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            opacity: 0.85
+                                                            font.pixelSize: 10
+                                                            font.features: ({ "tnum": 1 })
+                                                            color: theme.textMuted
+                                                            text: {
+                                                                const _lang = translator.language
+                                                                return backend.formatTimestamp(timestampMs)
+                                                            }
+                                                        }
+                                                        IconButton {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            opacity: 0.85
+                                                            implicitWidth: 26
+                                                            implicitHeight: 26
+                                                            iconName: "copy"
+                                                            iconSize: 13
+                                                            onClicked: backend.copyText(body)
+                                                        }
                                                     }
-                                                    Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                                                }
-
-                                                IconButton {
-                                                    visible: outgoing
-                                                    opacity: bubbleHover.hovered ? 0.85 : 0.0
-                                                    implicitWidth: 26
-                                                    implicitHeight: 26
-                                                    iconName: "copy"
-                                                    iconSize: 13
-                                                    onClicked: backend.copyText(body)
-
-                                                    Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                                                 }
 
                                                 Rectangle {
@@ -1566,30 +1570,33 @@ ApplicationWindow {
                                                     }
                                                 }
 
-                                                // Hover copy action + timestamp (right of incoming bubble)
-                                                IconButton {
+                                                // Lazy hover copy action + timestamp (right of incoming bubble)
+                                                Loader {
                                                     visible: !outgoing
-                                                    opacity: bubbleHover.hovered ? 0.85 : 0.0
-                                                    implicitWidth: 26
-                                                    implicitHeight: 26
-                                                    iconName: "copy"
-                                                    iconSize: 13
-                                                    onClicked: backend.copyText(body)
-
-                                                    Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                                                }
-
-                                                Label {
-                                                    visible: !outgoing
-                                                    opacity: bubbleHover.hovered ? 0.85 : 0.0
-                                                    font.pixelSize: 10
-                                                    font.features: ({ "tnum": 1 })
-                                                    color: theme.textMuted
-                                                    text: {
-                                                        const _lang = translator.language
-                                                        return backend.formatTimestamp(timestampMs)
+                                                    active: !outgoing && bubbleHover.hovered
+                                                    sourceComponent: Row {
+                                                        spacing: 6
+                                                        IconButton {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            opacity: 0.85
+                                                            implicitWidth: 26
+                                                            implicitHeight: 26
+                                                            iconName: "copy"
+                                                            iconSize: 13
+                                                            onClicked: backend.copyText(body)
+                                                        }
+                                                        Label {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            opacity: 0.85
+                                                            font.pixelSize: 10
+                                                            font.features: ({ "tnum": 1 })
+                                                            color: theme.textMuted
+                                                            text: {
+                                                                const _lang = translator.language
+                                                                return backend.formatTimestamp(timestampMs)
+                                                            }
+                                                        }
                                                     }
-                                                    Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                                                 }
 
                                                 HoverHandler { id: bubbleHover }
@@ -1765,40 +1772,61 @@ ApplicationWindow {
             }
         }
 
-        SetupSheet {
+        // Lazy-loaded overlays: zero startup RAM/Canvas overhead until opened
+        Loader {
+            id: setupLoader
             anchors.fill: parent
-            open: win.setupVisible
-            onClosed: win.setupVisible = false
-        }
-
-        NewChatSheet {
-            anchors.fill: parent
-            open: win.newChatVisible
-            onClosed: win.newChatVisible = false
-            onConversationOpened: {
-                win.newChatVisible = false
-                composer.forceActiveFocus()
+            active: win.setupVisible || (item !== null && item.opacity > 0.01)
+            sourceComponent: SetupSheet {
+                open: win.setupVisible
+                onClosed: win.setupVisible = false
             }
         }
 
-        AvatarCropSheet {
-            id: avatarCropSheet
+        Loader {
+            id: newChatLoader
             anchors.fill: parent
-            onClosed: open = false
-            onChooseDifferent: function(k) { backend.pickAvatarForThread(k) }
+            active: win.newChatVisible || (item !== null && item.opacity > 0.01)
+            sourceComponent: NewChatSheet {
+                open: win.newChatVisible
+                onClosed: win.newChatVisible = false
+                onConversationOpened: {
+                    win.newChatVisible = false
+                    composer.forceActiveFocus()
+                }
+            }
+        }
+
+        Loader {
+            id: avatarCropLoader
+            anchors.fill: parent
+            active: false
+            sourceComponent: AvatarCropSheet {
+                onClosed: {
+                    open = false
+                    avatarCropLoader.active = false
+                }
+                onChooseDifferent: function(k) { backend.pickAvatarForThread(k) }
+            }
         }
 
         Connections {
             target: backend
             function onAvatarCropRequested(threadKey, imageUrl, sourcePath) {
-                avatarCropSheet.openFor(threadKey, imageUrl, sourcePath)
+                avatarCropLoader.active = true
+                if (avatarCropLoader.item)
+                    avatarCropLoader.item.openFor(threadKey, imageUrl, sourcePath)
             }
         }
 
-        HelpOverlay {
+        Loader {
+            id: helpLoader
             anchors.fill: parent
-            open: win.helpVisible
-            onClosed: win.helpVisible = false
+            active: win.helpVisible || (item !== null && item.opacity > 0.01)
+            sourceComponent: HelpOverlay {
+                open: win.helpVisible
+                onClosed: win.helpVisible = false
+            }
         }
 
         // Lightweight delete confirmation overlay
@@ -1873,10 +1901,14 @@ ApplicationWindow {
             }
         }
 
-        PoofOverlay {
-            id: poofOverlay
+        Loader {
+            id: poofLoader
             anchors.fill: parent
             z: 50
+            active: false
+            sourceComponent: PoofOverlay {
+                onFinished: poofLoader.active = false
+            }
         }
 
         // Subtle floating zoom indicator pill (Ctrl++ / Ctrl+- / Ctrl+0)

@@ -48,6 +48,13 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     }
 
     connect(m_transport, &Transport::statusChanged, this, [this] {
+        if (!m_demoMode && m_transport) {
+            const auto st = m_transport->status();
+            if (!st.targetAddress.isEmpty() && !st.targetName.isEmpty() &&
+                st.targetName != m_store.meta(QStringLiteral("target_name"))) {
+                m_store.setMeta(QStringLiteral("target_name"), st.targetName);
+            }
+        }
         emit statusChanged();
         emit activeThreadChanged();
     });

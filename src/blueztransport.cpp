@@ -335,8 +335,9 @@ void BluezTransport::parseManagedObjects(const DBusManagedObjectMap &objects) {
             if (targetIfaces.contains("org.bluez.Bearer.LE1"))
                 m_leConnected = targetIfaces.value("org.bluez.Bearer.LE1").value("Connected").toBool();
         }
-        if (m_status.targetName.isEmpty())
-            m_status.targetName = m_deviceByPath.value(targetPath).name;
+        const auto &targetInfo = m_deviceByPath.value(targetPath);
+        if (targetInfo.hasName && !targetInfo.name.isEmpty())
+            m_status.targetName = targetInfo.name;
     } else {
         m_status.classicConnected = false;
         m_leConnected = false;
@@ -1496,6 +1497,13 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
                 info.isAppleLikely = true;
                 listRelevantChanged = true;
             }
+        }
+
+        if (info.address == m_status.targetAddress && info.hasName && !info.name.isEmpty() &&
+            info.name != m_status.targetName) {
+            m_status.targetName = info.name;
+            updateDiagnostic();
+            emit statusChanged();
         }
 
         if (info.address == m_status.targetAddress && changed.contains("Connected")) {

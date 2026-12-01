@@ -862,7 +862,7 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.1.1");
+    app.setApplicationVersion("0.1.4");
     app.setDesktopFileName("blue");
     app.setWindowIcon(QIcon::fromTheme("blue"));
 

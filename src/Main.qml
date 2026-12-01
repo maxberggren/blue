@@ -1587,6 +1587,8 @@ ApplicationWindow {
                                         anchors.bottomMargin: 6
                                         clip: true
 
+                                        HoverHandler { cursorShape: Qt.IBeamCursor }
+
                                         TextEdit {
                                             id: composer
                                             width: composerScroll.availableWidth
@@ -1599,6 +1601,8 @@ ApplicationWindow {
                                             selectedTextColor: theme.accentForeground
                                             font.family: theme.fontFamily
                                             font.pixelSize: 14
+
+                                            HoverHandler { cursorShape: Qt.IBeamCursor }
 
                                             Label {
                                                 anchors.left: parent.left

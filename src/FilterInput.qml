@@ -65,6 +65,8 @@ Item {
                     onAccepted: root.accepted()
                     Keys.onDownPressed: root.downPressed()
                     Keys.onUpPressed: root.upPressed()
+
+                    HoverHandler { cursorShape: Qt.IBeamCursor }
                 }
 
                 Label {

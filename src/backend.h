@@ -158,6 +158,7 @@ public:
     Q_INVOKABLE void setWindowFocused(bool focused);
     Q_INVOKABLE void dismissNotice();
     Q_INVOKABLE QString avatarUrl(const QString &key) const;
+    Q_INVOKABLE QVariantList avatarColors(const QString &key);
     Q_INVOKABLE bool hasCustomAvatar(const QString &key) const;
     Q_INVOKABLE bool hasCustomAvatarOverride(const QString &key) const;
     Q_INVOKABLE void pickAvatarForThread(const QString &threadKey);

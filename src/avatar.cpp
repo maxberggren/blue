@@ -404,6 +404,34 @@ QString AvatarManager::notificationIconPath(const QString &key, const QString &i
     return {};
 }
 
+QVector<QColor> AvatarManager::sampleColors(const QString &key) {
+    QVector<QColor> fallback = { QColor(214, 190, 160), QColor(168, 120, 96), QColor(120, 112, 128) };
+    if (key.isEmpty())
+        return fallback;
+    const QImage img = renderAvatar(key, 32, {}, false).scaled(4, 4, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    if (img.isNull())
+        return fallback;
+    QVector<QColor> cols;
+    cols.reserve(16);
+    for (int y = 0; y < img.height(); ++y) {
+        for (int x = 0; x < img.width(); ++x) {
+            const QColor c = img.pixelColor(x, y);
+            if (c.alpha() > 40)
+                cols.append(c);
+        }
+    }
+    if (cols.isEmpty())
+        return fallback;
+    std::sort(cols.begin(), cols.end(), [](const QColor &a, const QColor &b) {
+        const int satA = qMax(a.red(), qMax(a.green(), a.blue())) - qMin(a.red(), qMin(a.green(), a.blue()));
+        const int satB = qMax(b.red(), qMax(b.green(), b.blue())) - qMin(b.red(), qMin(b.green(), b.blue()));
+        return satA > satB;
+    });
+    if (cols.size() > 6)
+        cols.resize(6);
+    return cols;
+}
+
 QImage AvatarProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize) {
     if (!m_manager)
         return {};

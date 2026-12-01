@@ -886,34 +886,34 @@ ApplicationWindow {
 
                         Item {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Math.round(40 + 61 * sidebar.collapseProgress)
+                            Layout.preferredHeight: 40
                             clip: true
 
-                            // Expanded footer
-                            RowLayout {
+                            Label {
                                 anchors.left: parent.left
-                                anchors.bottom: parent.bottom
-                                width: sidebar.expandedWidth
-                                height: 40
-                                spacing: 6
+                                anchors.leftMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, sidebar.expandedWidth - 12 - 76)
+                                elide: Text.ElideRight
                                 opacity: sidebar.expandedOpacity
                                 visible: opacity > 0.01
-                                enabled: !backend.sidebarCollapsed
-
-                                Item { Layout.preferredWidth: 6 }
-
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: {
-                                        const _lang = translator.language
-                                        return backend.syncingContacts
-                                               ? qsTr("Syncing contacts…")
-                                               : qsTr("%n contacts", "", backend.contactCount)
-                                    }
-                                    font.pixelSize: 11
-                                    font.features: ({ "tnum": 1 })
-                                    color: backend.syncingContacts ? theme.accent : theme.textMuted
+                                text: {
+                                    const _lang = translator.language
+                                    return backend.syncingContacts
+                                           ? qsTr("Syncing contacts…")
+                                           : qsTr("%n contacts", "", backend.contactCount)
                                 }
+                                font.pixelSize: 11
+                                font.features: ({ "tnum": 1 })
+                                color: backend.syncingContacts ? theme.accent : theme.textMuted
+                            }
+
+                            // 28 + 4 + 28 = 60px: rightMargin 8px (expanded) -> 4px (dead-center in 68px rail)
+                            Row {
+                                anchors.right: parent.right
+                                anchors.rightMargin: Math.round(8 - 4 * sidebar.collapseProgress)
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 4
 
                                 IconButton {
                                     implicitWidth: 28
@@ -932,60 +932,6 @@ ApplicationWindow {
                                     active: win.helpVisible
                                     onClicked: win.helpVisible = true
                                 }
-
-                                Item { Layout.preferredWidth: 2 }
-                            }
-
-                            // Collapsed rail footer (pulsing status dot + new chat + setup)
-                            ColumnLayout {
-                                anchors.left: parent.left
-                                anchors.bottom: parent.bottom
-                                width: sidebar.collapsedWidth
-                                height: 101
-                                spacing: 6
-                                opacity: sidebar.collapsedOpacity
-                                visible: opacity > 0.01
-                                enabled: backend.sidebarCollapsed
-
-                                Item { Layout.preferredHeight: 2 }
-
-                                Rectangle {
-                                    id: railStatusDot
-                                    Layout.alignment: Qt.AlignHCenter
-                                    width: 7
-                                    height: 7
-                                    radius: 3.5
-                                    color: backend.mapConnected ? theme.success
-                                         : backend.classicConnected ? theme.warning
-                                         : theme.textMuted
-
-                                    SequentialAnimation on opacity {
-                                        running: (backend.classicConnected && !backend.mapConnected) || backend.scanning
-                                        loops: Animation.Infinite
-                                        NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
-                                        NumberAnimation { to: 1.0; duration: 700; easing.type: Easing.InOutSine }
-                                        onRunningChanged: if (!running) railStatusDot.opacity = 1.0
-                                    }
-                                }
-
-                                IconButton {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    implicitWidth: 32
-                                    implicitHeight: 32
-                                    iconName: "plus"
-                                    onClicked: win.newChatVisible = true
-                                }
-
-                                IconButton {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    implicitWidth: 32
-                                    implicitHeight: 32
-                                    iconName: "settings"
-                                    active: win.setupVisible
-                                    onClicked: win.setupVisible = true
-                                }
-
-                                Item { Layout.preferredHeight: 4 }
                             }
                         }
                     }

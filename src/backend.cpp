@@ -11,6 +11,7 @@
 #include <QStandardPaths>
 #include <QUrl>
 #include <QUuid>
+#include <cmath>
 
 namespace blue {
 
@@ -34,6 +35,9 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     m_sidebarCollapsed = m_store.meta(QStringLiteral("sidebar_collapsed"), QStringLiteral("0")) == "1";
     const int savedWidth = m_store.meta(QStringLiteral("sidebar_width"), QStringLiteral("300")).toInt();
     m_sidebarWidth = qBound(210, savedWidth > 0 ? savedWidth : 300, 480);
+    bool zoomOk = false;
+    const double savedZoom = m_store.meta(QStringLiteral("ui_zoom"), QStringLiteral("1.0")).toDouble(&zoomOk);
+    m_uiZoom = zoomOk ? qBound(0.75, savedZoom, 1.60) : 1.0;
 
     if (customTransport) {
         m_transport = customTransport;
@@ -309,6 +313,27 @@ void Backend::setSidebarWidth(int width) {
     m_sidebarWidth = clamped;
     m_store.setMeta(QStringLiteral("sidebar_width"), QString::number(clamped));
     emit settingsChanged();
+}
+
+void Backend::setUiZoom(double zoom) {
+    const double snapped = std::round(qBound(0.75, zoom, 1.60) * 100.0) / 100.0;
+    if (qFuzzyCompare(m_uiZoom, snapped))
+        return;
+    m_uiZoom = snapped;
+    m_store.setMeta(QStringLiteral("ui_zoom"), QString::number(snapped, 'f', 2));
+    emit settingsChanged();
+}
+
+void Backend::zoomIn() {
+    setUiZoom(std::round((m_uiZoom + 0.10) * 10.0) / 10.0);
+}
+
+void Backend::zoomOut() {
+    setUiZoom(std::round((m_uiZoom - 0.10) * 10.0) / 10.0);
+}
+
+void Backend::resetZoom() {
+    setUiZoom(1.0);
 }
 
 void Backend::reloadThreads() {

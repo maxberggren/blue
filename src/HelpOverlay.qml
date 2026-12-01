@@ -23,8 +23,9 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(parent.width - 48, 460)
-        implicitHeight: col.implicitHeight + 40
+        width: Math.min(parent.width - 24, 460)
+        implicitHeight: Math.min(parent.height - 24, col.implicitHeight + 40)
+        clip: true
         radius: theme.radius
         color: theme.elevated
         border.color: theme.border
@@ -84,6 +85,7 @@ Item {
                         items: [
                             { key: "Ctrl+S / S", desc: qsTr("iPhone & Bluetooth setup") },
                             { key: "Ctrl+B", desc: qsTr("Toggle compact sidebar") },
+                            { key: "Ctrl++ / Ctrl+- / Ctrl+0", desc: qsTr("Zoom UI in, out, or reset") },
                             { key: "Ctrl+R", desc: qsTr("Sync inbox & contacts") },
                             { key: "? / F1", desc: qsTr("Show shortcuts") },
                             { key: "Ctrl+Q / Q", desc: qsTr("Quit") }

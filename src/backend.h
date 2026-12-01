@@ -57,6 +57,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool notificationsEnabled READ notificationsEnabled WRITE setNotificationsEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool sidebarCollapsed READ sidebarCollapsed WRITE setSidebarCollapsed NOTIFY settingsChanged)
     Q_PROPERTY(int sidebarWidth READ sidebarWidth WRITE setSidebarWidth NOTIFY settingsChanged)
+    Q_PROPERTY(double uiZoom READ uiZoom WRITE setUiZoom NOTIFY settingsChanged)
     Q_PROPERTY(QString noticeText READ noticeText NOTIFY noticeChanged)
     Q_PROPERTY(QString pairingDeviceName READ pairingDeviceName NOTIFY pairingPromptChanged)
     Q_PROPERTY(QString pairingPasskey READ pairingPasskey NOTIFY pairingPromptChanged)
@@ -125,6 +126,8 @@ public:
     void setSidebarCollapsed(bool collapsed);
     int sidebarWidth() const { return m_sidebarWidth; }
     void setSidebarWidth(int width);
+    double uiZoom() const { return m_uiZoom; }
+    void setUiZoom(double zoom);
 
     QString noticeText() const { return m_noticeText; }
     QString pairingDeviceName() const { return m_pairingDeviceName; }
@@ -160,6 +163,9 @@ public:
 
     Q_INVOKABLE void setWindowFocused(bool focused);
     Q_INVOKABLE void dismissNotice();
+    Q_INVOKABLE void zoomIn();
+    Q_INVOKABLE void zoomOut();
+    Q_INVOKABLE void resetZoom();
     Q_INVOKABLE QString avatarUrl(const QString &key) const;
     Q_INVOKABLE QVariantList avatarColors(const QString &key);
     Q_INVOKABLE bool hasCustomAvatar(const QString &key) const;
@@ -228,6 +234,7 @@ private:
     bool m_notificationsEnabled = true;
     bool m_sidebarCollapsed = false;
     int m_sidebarWidth = 300;
+    double m_uiZoom = 1.0;
     bool m_windowFocused = true;
     QString m_noticeText;
     QString m_contactsSyncStatus;

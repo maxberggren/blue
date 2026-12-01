@@ -24,8 +24,8 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(parent.width - 48, 600)
-        height: Math.min(parent.height - 48, 590)
+        width: Math.min(parent.width - 24, 600)
+        height: Math.min(parent.height - 24, 590)
         radius: theme.radius
         color: theme.elevated
         border.color: theme.border

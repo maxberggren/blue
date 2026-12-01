@@ -7,8 +7,8 @@ ApplicationWindow {
     id: win
     width: 1040
     height: 680
-    minimumWidth: 680
-    minimumHeight: 460
+    minimumWidth: 320
+    minimumHeight: 300
     visible: true
     title: backend.totalUnread > 0 ? qsTr("Blue (%1)").arg(backend.totalUnread) : qsTr("Blue")
     color: theme.background
@@ -31,7 +31,19 @@ ApplicationWindow {
 
     readonly property bool typingFocused: searchField.inputActiveFocus || composer.activeFocus ||
                                           rosterField.activeFocus || setupVisible || newChatVisible
-    readonly property bool narrow: width < 760
+    readonly property bool narrow: rootFocus.width < 760
+    property bool zoomBadgeVisible: false
+
+    Timer {
+        id: zoomBadgeTimer
+        interval: 1100
+        onTriggered: win.zoomBadgeVisible = false
+    }
+
+    function showZoomBadge() {
+        win.zoomBadgeVisible = true
+        zoomBadgeTimer.restart()
+    }
 
     Timer {
         id: syncSpinTimer
@@ -137,6 +149,10 @@ ApplicationWindow {
     Shortcut { sequence: "K"; enabled: !win.typingFocused; context: Qt.ApplicationShortcut; onActivated: backend.selectPrevThread() }
     Shortcut { sequence: "Ctrl+Shift+P"; context: Qt.ApplicationShortcut; onActivated: backend.togglePinActive() }
     Shortcut { sequence: "Ctrl+B"; context: Qt.ApplicationShortcut; onActivated: backend.sidebarCollapsed = !backend.sidebarCollapsed }
+    Shortcut { sequence: "Ctrl++"; context: Qt.ApplicationShortcut; onActivated: { backend.zoomIn(); win.showZoomBadge() } }
+    Shortcut { sequence: "Ctrl+="; context: Qt.ApplicationShortcut; onActivated: { backend.zoomIn(); win.showZoomBadge() } }
+    Shortcut { sequence: "Ctrl+-"; context: Qt.ApplicationShortcut; onActivated: { backend.zoomOut(); win.showZoomBadge() } }
+    Shortcut { sequence: "Ctrl+0"; context: Qt.ApplicationShortcut; onActivated: { backend.resetZoom(); win.showZoomBadge() } }
     Shortcut {
         sequence: "Escape"
         context: Qt.ApplicationShortcut
@@ -154,6 +170,7 @@ ApplicationWindow {
     // Shared avatar action popover (used by both header avatar and sidebar avatars)
     Popup {
         id: avatarMenu
+        parent: rootFocus
         property string targetKey: ""
 
         function openFor(anchorItem, key) {
@@ -163,8 +180,8 @@ ApplicationWindow {
             }
             targetKey = key
             const pt = anchorItem.mapToItem(rootFocus, 0, anchorItem.height + 6)
-            x = Math.max(8, Math.min(pt.x, win.width - width - 8))
-            y = Math.max(8, Math.min(pt.y, win.height - 120))
+            x = Math.max(8, Math.min(pt.x, rootFocus.width - width - 8))
+            y = Math.max(8, Math.min(pt.y, rootFocus.height - 120))
             open()
         }
 
@@ -331,6 +348,7 @@ ApplicationWindow {
     // Sidebar thread right-click context menu (styled to match Omarchy theme)
     Popup {
         id: threadMenu
+        parent: rootFocus
         property string targetKey: ""
         property bool targetPinned: false
         property int targetUnread: 0
@@ -647,7 +665,10 @@ ApplicationWindow {
 
     Item {
         id: rootFocus
-        anchors.fill: parent
+        width: Math.max(1, win.width / backend.uiZoom)
+        height: Math.max(1, win.height / backend.uiZoom)
+        scale: backend.uiZoom
+        transformOrigin: Item.TopLeft
         focus: true
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
@@ -764,10 +785,12 @@ ApplicationWindow {
                 Rectangle {
                     id: sidebar
                     property real dragWidth: backend.sidebarWidth
-                    readonly property real maxSidebarWidth: Math.max(210, Math.min(480, win.width - 340))
-                    readonly property real expandedWidth: Math.max(210, Math.min(maxSidebarWidth, sidebarResizer.pressed ? dragWidth : backend.sidebarWidth))
+                    readonly property bool autoCollapsed: rootFocus.width < 560
+                    readonly property bool effectiveCollapsed: backend.sidebarCollapsed || autoCollapsed
+                    readonly property real maxSidebarWidth: Math.max(190, Math.min(480, rootFocus.width - 260))
+                    readonly property real expandedWidth: Math.max(190, Math.min(maxSidebarWidth, sidebarResizer.pressed ? dragWidth : backend.sidebarWidth))
                     readonly property real collapsedWidth: 68
-                    property real collapseProgress: backend.sidebarCollapsed ? 1.0 : 0.0
+                    property real collapseProgress: effectiveCollapsed ? 1.0 : 0.0
 
                     Behavior on collapseProgress {
                         NumberAnimation {
@@ -804,7 +827,7 @@ ApplicationWindow {
                                 height: 34
                                 opacity: sidebar.expandedOpacity
                                 visible: opacity > 0.01
-                                enabled: !backend.sidebarCollapsed
+                                enabled: !sidebar.effectiveCollapsed
                                 placeholderText: qsTr("Search…")
                                 text: backend.searchQuery
                                 onTextChanged: backend.searchQuery = text
@@ -816,7 +839,7 @@ ApplicationWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 opacity: sidebar.expandedOpacity
                                 visible: opacity > 0.01
-                                enabled: !backend.sidebarCollapsed
+                                enabled: !sidebar.effectiveCollapsed
                                 iconName: "plus"
                                 onClicked: win.newChatVisible = true
                             }
@@ -827,7 +850,7 @@ ApplicationWindow {
                                 anchors.rightMargin: Math.round(10 + 8 * sidebar.collapseProgress)
                                 anchors.verticalCenter: parent.verticalCenter
                                 iconName: "sidebar"
-                                active: backend.sidebarCollapsed
+                                active: sidebar.effectiveCollapsed
                                 onClicked: backend.sidebarCollapsed = !backend.sidebarCollapsed
                             }
                         }
@@ -906,7 +929,7 @@ ApplicationWindow {
                                         avatarKey: threadRow.threadKey
                                         initials: threadRow.initials
                                         size: 38
-                                        editable: !backend.sidebarCollapsed
+                                        editable: !sidebar.effectiveCollapsed
                                         onClicked: avatarMenu.openFor(rowAvatar, threadRow.threadKey)
                                     }
 
@@ -1024,8 +1047,8 @@ ApplicationWindow {
                                                 threadMenu.targetPinned = pinned
                                                 threadMenu.targetUnread = unreadCount
                                                 const pt = rowMouse.mapToItem(rootFocus, mouse.x, mouse.y)
-                                                threadMenu.x = Math.min(pt.x, win.width - threadMenu.width - 8)
-                                                threadMenu.y = Math.min(pt.y, win.height - 132)
+                                                threadMenu.x = Math.min(pt.x, rootFocus.width - threadMenu.width - 8)
+                                                threadMenu.y = Math.min(pt.y, rootFocus.height - 132)
                                                 threadMenu.open()
                                             } else {
                                                 backend.selectThread(threadKey)
@@ -1469,11 +1492,11 @@ ApplicationWindow {
                                         // Bubble block (use settled pane width so sidebar animation never causes per-frame text re-wrap)
                                         ColumnLayout {
                                             id: bubbleBlock
-                                            readonly property real settledPaneWidth: Math.max(240, win.width - (backend.sidebarCollapsed ? sidebar.collapsedWidth : sidebar.expandedWidth) - 1)
+                                            readonly property real settledPaneWidth: Math.max(200, rootFocus.width - (sidebar.effectiveCollapsed ? sidebar.collapsedWidth : sidebar.expandedWidth) - 1)
                                             Layout.alignment: outgoing ? Qt.AlignRight : Qt.AlignLeft
                                             Layout.leftMargin: 18
                                             Layout.rightMargin: 18
-                                            Layout.maximumWidth: Math.min(settledPaneWidth * 0.72, 540)
+                                            Layout.maximumWidth: Math.max(160, settledPaneWidth - 36)
                                             spacing: 3
 
                                             Label {
@@ -1517,7 +1540,8 @@ ApplicationWindow {
 
                                                 Rectangle {
                                                     id: bubbleRect
-                                                    implicitWidth: Math.min(Math.min(bubbleBlock.settledPaneWidth * 0.70, 520), msgText.implicitWidth + 24)
+                                                    readonly property real maxBubbleW: Math.max(110, Math.min(Math.min(bubbleBlock.settledPaneWidth * 0.70, 520), bubbleBlock.settledPaneWidth - 36 - (outgoing ? 92 : 0)))
+                                                    implicitWidth: Math.min(maxBubbleW, msgText.implicitWidth + 24)
                                                     implicitHeight: msgText.implicitHeight + 16
                                                     radius: theme.radius
                                                     color: outgoing ? theme.accent : theme.surface
@@ -1722,7 +1746,7 @@ ApplicationWindow {
 
                                 ActionButton {
                                     Layout.alignment: Qt.AlignBottom
-                                    text: qsTr("Send")
+                                    text: rootFocus.width < 460 ? "" : qsTr("Send")
                                     iconName: "send"
                                     primary: true
                                     buttonHeight: 40
@@ -1853,6 +1877,34 @@ ApplicationWindow {
             id: poofOverlay
             anchors.fill: parent
             z: 50
+        }
+
+        // Subtle floating zoom indicator pill (Ctrl++ / Ctrl+- / Ctrl+0)
+        Rectangle {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 16
+            anchors.bottomMargin: 68
+            z: 60
+            radius: theme.smallRadius
+            color: theme.elevated
+            border.color: theme.border
+            border.width: 1
+            implicitWidth: zoomPillLbl.implicitWidth + 18
+            implicitHeight: 26
+            opacity: win.zoomBadgeVisible ? 0.94 : 0.0
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+            Label {
+                id: zoomPillLbl
+                anchors.centerIn: parent
+                text: Math.round(backend.uiZoom * 100) + "%"
+                font.pixelSize: 11
+                font.weight: Font.Medium
+                font.features: ({ "tnum": 1 })
+                color: theme.textPrimary
+            }
         }
     }
 }

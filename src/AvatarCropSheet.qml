@@ -13,8 +13,8 @@ Item {
     property real offsetX: 0.0
     property real offsetY: 0.0
 
-    readonly property int stageSize: 284
-    readonly property int cropDiameter: 232
+    readonly property int stageSize: Math.max(148, Math.min(284, Math.min(sheet.width - 72, sheet.height - 210)))
+    readonly property int cropDiameter: Math.round(stageSize * 0.82)
 
     readonly property real imgW: Math.max(1, photo.implicitWidth)
     readonly property real imgH: Math.max(1, photo.implicitHeight)
@@ -94,8 +94,8 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(parent.width - 48, 360)
-        implicitHeight: contentCol.implicitHeight + 40
+        width: Math.min(parent.width - 24, 360)
+        implicitHeight: Math.min(parent.height - 24, contentCol.implicitHeight + 40)
         radius: theme.radius
         color: theme.elevated
         border.color: theme.border
@@ -187,6 +187,8 @@ Item {
                         ctx.stroke()
                     }
                     Component.onCompleted: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onHeightChanged: requestPaint()
                 }
 
                 // Drag to pan + double-click to reset

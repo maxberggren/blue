@@ -83,6 +83,7 @@ Item {
                         heading: qsTr("App"),
                         items: [
                             { key: "Ctrl+S / S", desc: qsTr("iPhone & Bluetooth setup") },
+                            { key: "Ctrl+B", desc: qsTr("Toggle compact sidebar") },
                             { key: "Ctrl+R", desc: qsTr("Sync inbox & contacts") },
                             { key: "? / F1", desc: qsTr("Show shortcuts") },
                             { key: "Ctrl+Q / Q", desc: qsTr("Quit") }

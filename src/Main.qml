@@ -83,6 +83,7 @@ ApplicationWindow {
     Shortcut { sequence: "J"; enabled: !win.typingFocused; context: Qt.ApplicationShortcut; onActivated: backend.selectNextThread() }
     Shortcut { sequence: "K"; enabled: !win.typingFocused; context: Qt.ApplicationShortcut; onActivated: backend.selectPrevThread() }
     Shortcut { sequence: "Ctrl+Shift+P"; context: Qt.ApplicationShortcut; onActivated: backend.togglePinActive() }
+    Shortcut { sequence: "Ctrl+B"; context: Qt.ApplicationShortcut; onActivated: backend.sidebarCollapsed = !backend.sidebarCollapsed }
     Shortcut {
         sequence: "Escape"
         context: Qt.ApplicationShortcut
@@ -531,9 +532,12 @@ ApplicationWindow {
 
                 // Left sidebar
                 Rectangle {
-                    Layout.preferredWidth: win.narrow ? 236 : 300
+                    Layout.preferredWidth: backend.sidebarCollapsed ? 68 : (win.narrow ? 236 : 300)
                     Layout.fillHeight: true
                     color: theme.sidebar
+                    clip: true
+
+                    Behavior on Layout.preferredWidth { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
                     ColumnLayout {
                         anchors.fill: parent
@@ -542,13 +546,14 @@ ApplicationWindow {
                         // Sidebar header
                         RowLayout {
                             Layout.fillWidth: true
-                            Layout.leftMargin: 14
-                            Layout.rightMargin: 10
+                            Layout.leftMargin: backend.sidebarCollapsed ? 0 : 14
+                            Layout.rightMargin: backend.sidebarCollapsed ? 0 : 10
                             Layout.topMargin: 12
                             Layout.bottomMargin: 10
-                            spacing: 6
+                            spacing: 4
 
                             ColumnLayout {
+                                visible: !backend.sidebarCollapsed
                                 Layout.fillWidth: true
                                 spacing: 2
 
@@ -591,22 +596,36 @@ ApplicationWindow {
                             }
 
                             IconButton {
+                                visible: !backend.sidebarCollapsed
                                 iconName: "plus"
-                                tooltip: qsTr("New conversation (Ctrl+N)")
                                 onClicked: win.newChatVisible = true
                             }
 
                             IconButton {
+                                visible: !backend.sidebarCollapsed
                                 iconName: "settings"
                                 active: win.setupVisible
-                                tooltip: qsTr("iPhone & Bluetooth setup (Ctrl+S)")
                                 onClicked: win.setupVisible = true
+                            }
+
+                            Item {
+                                Layout.fillWidth: backend.sidebarCollapsed
+                                implicitWidth: 32
+                                implicitHeight: 32
+
+                                IconButton {
+                                    anchors.centerIn: parent
+                                    iconName: "sidebar"
+                                    active: backend.sidebarCollapsed
+                                    onClicked: backend.sidebarCollapsed = !backend.sidebarCollapsed
+                                }
                             }
                         }
 
                         // Search box
                         FilterInput {
                             id: searchField
+                            visible: !backend.sidebarCollapsed
                             Layout.fillWidth: true
                             Layout.leftMargin: 12
                             Layout.rightMargin: 12
@@ -647,7 +666,7 @@ ApplicationWindow {
 
                                 readonly property bool selected: backend.activeThreadKey === threadKey
                                 width: threadList.width
-                                height: 66
+                                height: backend.sidebarCollapsed ? 56 : 66
 
                                 Rectangle {
                                     anchors.fill: parent
@@ -676,18 +695,50 @@ ApplicationWindow {
 
                                     RowLayout {
                                         anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 10
+                                        anchors.leftMargin: backend.sidebarCollapsed ? 0 : 12
+                                        anchors.rightMargin: backend.sidebarCollapsed ? 0 : 10
                                         spacing: 10
 
-                                        // Frozen-smoke / custom avatar circle
-                                        AvatarCircle {
-                                            avatarKey: threadRow.threadKey
-                                            initials: threadRow.initials
-                                            size: 38
+                                        // Frozen-smoke / custom avatar circle (+ unread badge when collapsed)
+                                        Item {
+                                            Layout.alignment: Qt.AlignVCenter | (backend.sidebarCollapsed ? Qt.AlignHCenter : Qt.AlignLeft)
+                                            Layout.fillWidth: backend.sidebarCollapsed
+                                            implicitWidth: 38
+                                            implicitHeight: 38
+
+                                            AvatarCircle {
+                                                anchors.centerIn: parent
+                                                avatarKey: threadRow.threadKey
+                                                initials: threadRow.initials
+                                                size: 38
+                                            }
+
+                                            Rectangle {
+                                                visible: backend.sidebarCollapsed && unreadCount > 0
+                                                anchors.top: parent.top
+                                                anchors.right: parent.right
+                                                anchors.rightMargin: backend.sidebarCollapsed ? Math.max(0, (parent.width - 38) / 2 - 4) : -3
+                                                anchors.topMargin: -2
+                                                width: Math.max(16, railUnreadLbl.implicitWidth + 8)
+                                                height: 16
+                                                radius: 8
+                                                color: theme.accent
+                                                border.color: theme.sidebar
+                                                border.width: 1.5
+
+                                                Label {
+                                                    id: railUnreadLbl
+                                                    anchors.centerIn: parent
+                                                    text: unreadCount > 9 ? "9+" : unreadCount.toLocaleString(Qt.locale(), 'f', 0)
+                                                    color: theme.accentForeground
+                                                    font.pixelSize: 9
+                                                    font.weight: Font.Bold
+                                                }
+                                            }
                                         }
 
                                         ColumnLayout {
+                                            visible: !backend.sidebarCollapsed
                                             Layout.fillWidth: true
                                             spacing: 3
 
@@ -786,7 +837,7 @@ ApplicationWindow {
                             ColumnLayout {
                                 anchors.centerIn: parent
                                 width: parent.width - 36
-                                visible: threadList.count === 0
+                                visible: threadList.count === 0 && !backend.sidebarCollapsed
                                 spacing: 8
 
                                 Label {
@@ -816,7 +867,9 @@ ApplicationWindow {
                             color: theme.borderSubtle
                         }
 
+                        // Expanded sidebar footer
                         RowLayout {
+                            visible: !backend.sidebarCollapsed
                             Layout.fillWidth: true
                             Layout.leftMargin: 12
                             Layout.rightMargin: 8
@@ -843,8 +896,43 @@ ApplicationWindow {
                                 iconName: "help"
                                 iconSize: 15
                                 active: win.helpVisible
-                                tooltip: qsTr("Keyboard shortcuts (?)")
                                 onClicked: win.helpVisible = true
+                            }
+                        }
+
+                        // Collapsed rail footer (status dot + new chat + setup)
+                        ColumnLayout {
+                            visible: backend.sidebarCollapsed
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            Layout.bottomMargin: 10
+                            spacing: 6
+
+                            Rectangle {
+                                Layout.alignment: Qt.AlignHCenter
+                                width: 7
+                                height: 7
+                                radius: 3.5
+                                color: backend.mapConnected ? theme.success
+                                     : backend.classicConnected ? theme.warning
+                                     : theme.textMuted
+                            }
+
+                            IconButton {
+                                Layout.alignment: Qt.AlignHCenter
+                                implicitWidth: 32
+                                implicitHeight: 32
+                                iconName: "plus"
+                                onClicked: win.newChatVisible = true
+                            }
+
+                            IconButton {
+                                Layout.alignment: Qt.AlignHCenter
+                                implicitWidth: 32
+                                implicitHeight: 32
+                                iconName: "settings"
+                                active: win.setupVisible
+                                onClicked: win.setupVisible = true
                             }
                         }
                     }

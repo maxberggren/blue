@@ -31,6 +31,7 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
         setNotice(tr("Could not open local database: %1").arg(dbErr), 0);
 
     m_notificationsEnabled = m_store.meta(QStringLiteral("notifications_enabled"), QStringLiteral("1")) != "0";
+    m_sidebarCollapsed = m_store.meta(QStringLiteral("sidebar_collapsed"), QStringLiteral("0")) == "1";
 
     if (customTransport) {
         m_transport = customTransport;
@@ -288,6 +289,14 @@ void Backend::setNotificationsEnabled(bool enabled) {
         return;
     m_notificationsEnabled = enabled;
     m_store.setMeta(QStringLiteral("notifications_enabled"), enabled ? QStringLiteral("1") : QStringLiteral("0"));
+    emit settingsChanged();
+}
+
+void Backend::setSidebarCollapsed(bool collapsed) {
+    if (m_sidebarCollapsed == collapsed)
+        return;
+    m_sidebarCollapsed = collapsed;
+    m_store.setMeta(QStringLiteral("sidebar_collapsed"), collapsed ? QStringLiteral("1") : QStringLiteral("0"));
     emit settingsChanged();
 }
 

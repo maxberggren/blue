@@ -66,6 +66,12 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     connect(m_transport, &Transport::ancsNotificationReceived, this, &Backend::onAncsNotification);
     connect(m_transport, &Transport::contactsSynced, this, &Backend::onContactsSynced);
     connect(m_transport, &Transport::sendFinished, this, &Backend::onSendFinished);
+    connect(m_transport, &Transport::notificationActivated, this, [this](const QString &threadKey) {
+        if (!threadKey.isEmpty()) {
+            selectThread(threadKey);
+            emit notificationActivated(threadKey);
+        }
+    });
     connect(m_transport, &Transport::pairingPromptChanged, this, [this](const QString &name, const QString &passkey) {
         m_pairingDeviceName = name;
         m_pairingPasskey = passkey;
@@ -870,7 +876,9 @@ void Backend::onIncomingMessage(const IncomingMessage &msg) {
         });
     }
 
-    if (!msg.fromBackfill && m_notificationsEnabled && (!m_windowFocused || threadKey != m_activeThreadKey)) {
+    const bool isRecent = (msg.timestampMs <= 0) || (nowMs - msg.timestampMs <= 120000);
+    if (!msg.fromBackfill && !msg.read && isRecent && m_notificationsEnabled &&
+        (!m_windowFocused || threadKey != m_activeThreadKey)) {
         if (m_transport) {
             const QStringList parts = threadTitle.trimmed().split(' ', Qt::SkipEmptyParts);
             QString initials = QStringLiteral("#");

@@ -1801,6 +1801,11 @@ ApplicationWindow {
                 if (avatarCropLoader.item)
                     avatarCropLoader.item.openFor(threadKey, imageUrl, sourcePath)
             }
+            function onNotificationActivated(threadKey) {
+                win.raise()
+                win.requestActivate()
+                composer.forceActiveFocus()
+            }
         }
 
         Loader {

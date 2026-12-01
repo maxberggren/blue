@@ -204,6 +204,7 @@ signals:
     void pairingPromptChanged();
     void avatarsChanged();
     void avatarCropRequested(const QString &threadKey, const QString &imageUrl, const QString &sourcePath);
+    void notificationActivated(const QString &threadKey);
 
 private:
     TransportStatus currentStatus() const;

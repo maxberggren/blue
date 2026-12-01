@@ -94,6 +94,8 @@ private slots:
     void onMapPropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
     void onPbapPropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
     void onPbapInterfacesRemoved(const QDBusObjectPath &path, const QStringList &interfaces);
+    void onNotificationActionInvoked(quint32 id, const QString &actionKey);
+    void onNotificationClosed(quint32 id, quint32 reason);
     void onReconnectTick();
 
 private:
@@ -155,7 +157,9 @@ private:
     QString m_mapSessionPath;
     bool m_mapConnecting = false;
     bool m_mapEverConnected = false;
+    qint64 m_mapConnectedAtMs = 0;
     bool m_backfillInFlight = false;
+    QHash<quint32, QString> m_notifThreads;
     QHash<QString, QString> m_mapHandleToPath;
     QHash<QString, IncomingMessage> m_partialMessages;
 

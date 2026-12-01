@@ -85,6 +85,7 @@ signals:
     void sendFinished(const QString &requestId, const QString &outcome, const QString &error);
     // outcome: "sent", "uncertain", "failed"
     void pairingPromptChanged(const QString &deviceName, const QString &passkey);
+    void notificationActivated(const QString &threadKey);
     void notice(const QString &text);
 };
 

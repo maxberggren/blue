@@ -167,6 +167,20 @@ void BluezTransport::start() {
                     this, SLOT(onBluezPropertiesChanged(QString,QVariantMap,QStringList)));
     }
 
+    auto session = QDBusConnection::sessionBus();
+    if (session.isConnected()) {
+        session.connect(QStringLiteral("org.freedesktop.Notifications"),
+                        QStringLiteral("/org/freedesktop/Notifications"),
+                        QStringLiteral("org.freedesktop.Notifications"),
+                        QStringLiteral("ActionInvoked"),
+                        this, SLOT(onNotificationActionInvoked(quint32,QString)));
+        session.connect(QStringLiteral("org.freedesktop.Notifications"),
+                        QStringLiteral("/org/freedesktop/Notifications"),
+                        QStringLiteral("org.freedesktop.Notifications"),
+                        QStringLiteral("NotificationClosed"),
+                        this, SLOT(onNotificationClosed(quint32,quint32)));
+    }
+
     checkObexAvailability();
     refreshDevices();
     m_reconnectTimer.start();
@@ -720,6 +734,7 @@ void BluezTransport::openMapSession() {
         m_mapSessionPath = reply.value().path();
         m_status.mapConnected = true;
         m_status.mapRefusedBusy = false;
+        m_mapConnectedAtMs = QDateTime::currentMSecsSinceEpoch();
         if (!m_mapEverConnected) {
             m_mapEverConnected = true;
             m_reconnectTimer.setInterval(15000);
@@ -1591,8 +1606,11 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
 }
 
 void BluezTransport::onMapInterfacesAdded(const QDBusObjectPath &path, const DBusInterfaceMap &interfaces) {
-    if (interfaces.contains(kObexMsgIface))
-        handleMapMessageProperties(path.path(), interfaces.value(kObexMsgIface), false);
+    if (interfaces.contains(kObexMsgIface)) {
+        const bool isCatchup = m_backfillInFlight ||
+                               (QDateTime::currentMSecsSinceEpoch() - m_mapConnectedAtMs < 4000);
+        handleMapMessageProperties(path.path(), interfaces.value(kObexMsgIface), isCatchup);
+    }
 }
 
 void BluezTransport::onMapInterfacesRemoved(const QDBusObjectPath &path, const QStringList &interfaces) {
@@ -1612,8 +1630,11 @@ void BluezTransport::onMapPropertiesChanged(const QString &interface, const QVar
     if (interface == kObexMsgIface) {
         if (changed.contains("Read") && changed.value("Read").toBool())
             emit messageReadExternally(handleFromMapPath(path));
-        if (changed.contains("Subject") || changed.contains("SenderAddress") || changed.contains("Sender"))
-            handleMapMessageProperties(path, changed, false);
+        if (changed.contains("Subject") || changed.contains("SenderAddress") || changed.contains("Sender")) {
+            const bool isCatchup = m_backfillInFlight ||
+                                   (QDateTime::currentMSecsSinceEpoch() - m_mapConnectedAtMs < 4000);
+            handleMapMessageProperties(path, changed, isCatchup);
+        }
         return;
     }
     if (interface == kObexTransferIface && m_activeSend.has_value()) {
@@ -1658,7 +1679,7 @@ void BluezTransport::onPbapInterfacesRemoved(const QDBusObjectPath &path, const 
     }
 }
 
-void BluezTransport::showDesktopNotification(const QString &title, const QString &body, const QString &,
+void BluezTransport::showDesktopNotification(const QString &title, const QString &body, const QString &threadKey,
                                              const QString &iconPath) {
     auto session = QDBusConnection::sessionBus();
     if (!session.isConnected())
@@ -1670,15 +1691,37 @@ void BluezTransport::showDesktopNotification(const QString &title, const QString
     hints.insert(QStringLiteral("desktop-entry"), QStringLiteral("blue"));
     if (!iconPath.isEmpty())
         hints.insert(QStringLiteral("image-path"), iconPath);
+    const QStringList actions = threadKey.isEmpty()
+                                    ? QStringList{}
+                                    : QStringList{QStringLiteral("default"), tr("Open")};
     msg << QStringLiteral("Blue")
         << quint32(0)
         << (iconPath.isEmpty() ? QStringLiteral("blue") : iconPath)
         << title
         << body
-        << QStringList{}
+        << actions
         << hints
         << qint32(5000);
-    session.asyncCall(msg);
+    auto *watcher = new QDBusPendingCallWatcher(session.asyncCall(msg), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, threadKey] {
+        watcher->deleteLater();
+        QDBusPendingReply<quint32> reply = *watcher;
+        if (!reply.isError() && reply.value() > 0 && !threadKey.isEmpty()) {
+            if (m_notifThreads.size() > 64)
+                m_notifThreads.clear();
+            m_notifThreads.insert(reply.value(), threadKey);
+        }
+    });
+}
+
+void BluezTransport::onNotificationActionInvoked(quint32 id, const QString &) {
+    const QString key = m_notifThreads.take(id);
+    if (!key.isEmpty())
+        emit notificationActivated(key);
+}
+
+void BluezTransport::onNotificationClosed(quint32 id, quint32) {
+    m_notifThreads.remove(id);
 }
 
 } // namespace blue

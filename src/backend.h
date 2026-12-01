@@ -1,0 +1,179 @@
+#pragma once
+
+#include "models.h"
+#include "protocol.h"
+#include "store.h"
+#include "transport.h"
+
+#include <QHash>
+#include <QObject>
+#include <QTimer>
+#include <memory>
+
+namespace blue {
+
+class Backend : public QObject {
+    Q_OBJECT
+
+    Q_PROPERTY(QObject *threads READ threadsModel CONSTANT)
+    Q_PROPERTY(QObject *messages READ messagesModel CONSTANT)
+    Q_PROPERTY(QObject *devices READ devicesModel CONSTANT)
+    Q_PROPERTY(QObject *contacts READ contactsModel CONSTANT)
+
+    Q_PROPERTY(bool bluetoothAvailable READ bluetoothAvailable NOTIFY statusChanged)
+    Q_PROPERTY(bool adapterPowered READ adapterPowered NOTIFY statusChanged)
+    Q_PROPERTY(bool obexAvailable READ obexAvailable NOTIFY statusChanged)
+    Q_PROPERTY(bool classicConnected READ classicConnected NOTIFY statusChanged)
+    Q_PROPERTY(bool mapConnected READ mapConnected NOTIFY statusChanged)
+    Q_PROPERTY(bool mapRefusedBusy READ mapRefusedBusy NOTIFY statusChanged)
+    Q_PROPERTY(bool pbapConnected READ pbapConnected NOTIFY statusChanged)
+    Q_PROPERTY(bool ancsConnected READ ancsConnected NOTIFY statusChanged)
+    Q_PROPERTY(bool scanning READ scanning NOTIFY statusChanged)
+    Q_PROPERTY(QString targetAddress READ targetAddress NOTIFY statusChanged)
+    Q_PROPERTY(QString targetName READ targetName NOTIFY statusChanged)
+    Q_PROPERTY(QString diagnostic READ diagnostic NOTIFY statusChanged)
+    Q_PROPERTY(QString statusSummary READ statusSummary NOTIFY statusChanged)
+    Q_PROPERTY(bool readyToSend READ readyToSend NOTIFY statusChanged)
+
+    Q_PROPERTY(QString activeThreadKey READ activeThreadKey NOTIFY activeThreadChanged)
+    Q_PROPERTY(QString activeThreadTitle READ activeThreadTitle NOTIFY activeThreadChanged)
+    Q_PROPERTY(QString activeThreadSubtitle READ activeThreadSubtitle NOTIFY activeThreadChanged)
+    Q_PROPERTY(bool activeThreadIsGroup READ activeThreadIsGroup NOTIFY activeThreadChanged)
+    Q_PROPERTY(bool activeThreadGroupConfirmed READ activeThreadGroupConfirmed NOTIFY activeThreadChanged)
+    Q_PROPERTY(bool activeThreadPinned READ activeThreadPinned NOTIFY activeThreadChanged)
+    Q_PROPERTY(QString activeThreadReplyCsv READ activeThreadReplyCsv NOTIFY activeThreadChanged)
+    Q_PROPERTY(bool canSendInActiveThread READ canSendInActiveThread NOTIFY activeThreadChanged)
+
+    Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY searchQueryChanged)
+    Q_PROPERTY(QString contactSearchQuery READ contactSearchQuery WRITE setContactSearchQuery NOTIFY contactSearchQueryChanged)
+    Q_PROPERTY(int totalUnread READ totalUnread NOTIFY dataChanged)
+    Q_PROPERTY(int contactCount READ contactCount NOTIFY dataChanged)
+    Q_PROPERTY(bool notificationsEnabled READ notificationsEnabled WRITE setNotificationsEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(QString noticeText READ noticeText NOTIFY noticeChanged)
+    Q_PROPERTY(bool demoMode READ demoMode NOTIFY statusChanged)
+
+public:
+    explicit Backend(const QString &dbPath = {}, Transport *customTransport = nullptr, QObject *parent = nullptr);
+    ~Backend() override;
+
+    void start();
+    void loadDemoData();
+
+    Store &store() { return m_store; }
+    const Store &store() const { return m_store; }
+    Transport *transport() const { return m_transport; }
+
+    QObject *threadsModel() { return &m_threadsModel; }
+    QObject *messagesModel() { return &m_messagesModel; }
+    QObject *devicesModel() { return &m_devicesModel; }
+    QObject *contactsModel() { return &m_contactsModel; }
+
+    bool bluetoothAvailable() const { return currentStatus().bluetoothAvailable; }
+    bool adapterPowered() const { return currentStatus().adapterPowered; }
+    bool obexAvailable() const { return currentStatus().obexAvailable; }
+    bool classicConnected() const { return currentStatus().classicConnected; }
+    bool mapConnected() const { return currentStatus().mapConnected; }
+    bool mapRefusedBusy() const { return currentStatus().mapRefusedBusy; }
+    bool pbapConnected() const { return currentStatus().pbapConnected; }
+    bool ancsConnected() const { return currentStatus().ancsConnected; }
+    bool scanning() const { return currentStatus().scanning; }
+    QString targetAddress() const { return currentStatus().targetAddress; }
+    QString targetName() const { return currentStatus().targetName; }
+    QString diagnostic() const { return currentStatus().diagnostic; }
+    QString statusSummary() const;
+    bool readyToSend() const { return currentStatus().mapConnected; }
+
+    QString activeThreadKey() const { return m_activeThreadKey; }
+    QString activeThreadTitle() const;
+    QString activeThreadSubtitle() const;
+    bool activeThreadIsGroup() const;
+    bool activeThreadGroupConfirmed() const;
+    bool activeThreadPinned() const;
+    QString activeThreadReplyCsv() const;
+    bool canSendInActiveThread() const;
+
+    QString searchQuery() const { return m_searchQuery; }
+    void setSearchQuery(const QString &q);
+
+    QString contactSearchQuery() const { return m_contactSearchQuery; }
+    void setContactSearchQuery(const QString &q);
+
+    int totalUnread() const { return m_store.totalUnreadCount(); }
+    int contactCount() const { return m_store.contactCount(); }
+
+    bool notificationsEnabled() const { return m_notificationsEnabled; }
+    void setNotificationsEnabled(bool enabled);
+
+    QString noticeText() const { return m_noticeText; }
+    bool demoMode() const { return m_demoMode; }
+
+    Q_INVOKABLE void selectThread(const QString &threadKey);
+    Q_INVOKABLE void selectNextThread();
+    Q_INVOKABLE void selectPrevThread();
+    Q_INVOKABLE void markActiveRead();
+    Q_INVOKABLE void togglePinActive();
+    Q_INVOKABLE void deleteActiveThread();
+
+    Q_INVOKABLE bool sendText(const QString &body);
+    Q_INVOKABLE QString startConversation(const QString &address, const QString &displayName = {});
+    Q_INVOKABLE bool confirmGroupRoster(const QString &recipientsCsv);
+
+    Q_INVOKABLE void chooseDevice(const QString &address, const QString &name);
+    Q_INVOKABLE void forgetDevice();
+    Q_INVOKABLE void refreshDevices();
+    Q_INVOKABLE void toggleScanning();
+    Q_INVOKABLE void syncContacts();
+    Q_INVOKABLE void syncInbox();
+
+    Q_INVOKABLE void setWindowFocused(bool focused);
+    Q_INVOKABLE void dismissNotice();
+    Q_INVOKABLE QString formatTimestamp(qint64 epochMs) const;
+    Q_INVOKABLE QString formatThreadTime(qint64 epochMs) const;
+
+signals:
+    void statusChanged();
+    void activeThreadChanged();
+    void searchQueryChanged();
+    void contactSearchQueryChanged();
+    void dataChanged();
+    void settingsChanged();
+    void noticeChanged();
+
+private:
+    TransportStatus currentStatus() const;
+    void reloadThreads();
+    void reloadActiveMessages();
+    void reloadContacts();
+    void setNotice(const QString &text, int clearAfterMs = 6000);
+
+    void onIncomingMessage(const IncomingMessage &msg);
+    void onMessageReadExternally(const QString &mapHandle);
+    void onAncsNotification(const AncsNotification &notif);
+    void onContactsSynced(const QVector<ContactRecord> &contacts);
+    void onSendFinished(const QString &requestId, const QString &outcome, const QString &error);
+
+    Store m_store;
+    Transport *m_transport = nullptr;
+    bool m_ownsTransport = false;
+    bool m_demoMode = false;
+    TransportStatus m_demoStatus;
+
+    ThreadListModel m_threadsModel;
+    MessageListModel m_messagesModel;
+    DeviceListModel m_devicesModel;
+    ContactListModel m_contactsModel;
+
+    GroupCorrelator m_correlator;
+    QString m_activeThreadKey;
+    std::optional<StoredThread> m_activeThread;
+    QString m_searchQuery;
+    QString m_contactSearchQuery;
+    bool m_notificationsEnabled = true;
+    bool m_windowFocused = true;
+    QString m_noticeText;
+    QTimer m_noticeTimer;
+
+    QHash<QString, qint64> m_pendingSends; // requestId -> messageId
+};
+
+} // namespace blue

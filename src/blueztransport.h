@@ -1,0 +1,140 @@
+#pragma once
+
+#include "transport.h"
+
+#include <QDBusConnection>
+#include <QDBusContext>
+#include <QDBusObjectPath>
+#include <QDBusServiceWatcher>
+#include <QHash>
+#include <QQueue>
+#include <QTimer>
+#include <QVariantMap>
+
+namespace blue {
+
+using DBusInterfaceMap = QMap<QString, QVariantMap>;
+using DBusManagedObjectMap = QMap<QDBusObjectPath, DBusInterfaceMap>;
+
+class BluezTransport : public Transport, protected QDBusContext {
+    Q_OBJECT
+
+public:
+    explicit BluezTransport(QObject *parent = nullptr);
+    ~BluezTransport() override;
+
+    TransportStatus status() const override { return m_status; }
+    QVector<BluetoothDeviceInfo> devices() const override { return m_devices; }
+
+    void start() override;
+    void stop() override;
+    void setTargetDevice(const QString &address, const QString &name) override;
+    void clearTargetDevice() override;
+    void refreshDevices() override;
+    void setScanning(bool enabled) override;
+    void connectDevice(const QString &address) override;
+    void syncContacts() override;
+    void syncInbox() override;
+    void sendMessage(const QString &requestId, const QStringList &recipients, const QString &body) override;
+    void markMessageRead(const QString &mapHandle) override;
+    void showDesktopNotification(const QString &title, const QString &body, const QString &threadKey) override;
+
+private slots:
+    void onBluezInterfacesAdded(const QDBusObjectPath &path, const blue::DBusInterfaceMap &interfaces);
+    void onBluezInterfacesRemoved(const QDBusObjectPath &path, const QStringList &interfaces);
+    void onBluezPropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
+    void onMapInterfacesAdded(const QDBusObjectPath &path, const blue::DBusInterfaceMap &interfaces);
+    void onMapInterfacesRemoved(const QDBusObjectPath &path, const QStringList &interfaces);
+    void onMapPropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
+    void onPbapPropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
+    void onPbapInterfacesRemoved(const QDBusObjectPath &path, const QStringList &interfaces);
+    void onReconnectTick();
+
+private:
+    struct PendingSend {
+        QString requestId;
+        QStringList recipients;
+        QString body;
+        QString tempFile;
+        QString transferPath;
+        bool observedTerminal = false;
+    };
+
+    void updateDiagnostic();
+    void checkObexAvailability();
+    void parseManagedObjects(const DBusManagedObjectMap &objects);
+    void rebuildDeviceList();
+    void ensureProfiles();
+    void openMapSession();
+    void closeMapSession();
+    void openPbapSession();
+    void closePbapSession();
+    void runNextSend();
+    void finishActiveSend(const QString &outcome, const QString &error);
+    void startInboxBackfill();
+    void stepInboxFolders(int stepIndex);
+    void listInboxMessages();
+    void handleMapMessageProperties(const QString &objPath, const QVariantMap &props, bool fromBackfill);
+    void fetchFullBMessage(const QString &objPath, const IncomingMessage &fallback);
+    void startPbapSelect();
+    void startPbapPull();
+    void finishPbapPull(bool ok, const QString &error);
+    void bindAncsCharacteristics();
+    void subscribeAncsCharacteristic(const QString &path, bool isNotificationSource);
+    void pumpAncsControlQueue();
+    void handleAncsNotificationSourceValue(const QByteArray &value);
+    void handleAncsDataSourceValue(const QByteArray &value);
+
+    static QString handleFromMapPath(const QString &objPath);
+    QString devicePathForAddress(const QString &address) const;
+    QString newPrivateBusName(const QString &prefix);
+
+    bool m_started = false;
+    TransportStatus m_status;
+    QString m_adapterPath;
+    QHash<QString, BluetoothDeviceInfo> m_deviceByPath;
+    QVector<BluetoothDeviceInfo> m_devices;
+
+    // Separate private session D-Bus connections keep MAP and PBAP isolated.
+    int m_busGen = 0;
+    QString m_mapBusName;
+    QString m_mapSessionPath;
+    bool m_mapConnecting = false;
+    bool m_mapEverConnected = false;
+    bool m_backfillInFlight = false;
+    QHash<QString, QString> m_mapHandleToPath;
+    QHash<QString, IncomingMessage> m_partialMessages;
+
+    QString m_pbapBusName;
+    QString m_pbapSessionPath;
+    bool m_pbapConnecting = false;
+    bool m_pbapPullInFlight = false;
+    bool m_initialContactsSynced = false;
+    QString m_pbapTempFile;
+    QString m_pbapTransferPath;
+    QTimer m_pbapGraceTimer;
+
+    // Serialized outgoing MAP PushMessage queue.
+    QQueue<PendingSend> m_sendQueue;
+    std::optional<PendingSend> m_activeSend;
+    QTimer m_sendTimeout;
+
+    // ANCS BLE GATT state.
+    QString m_ancsNotifPath;
+    QString m_ancsDataPath;
+    QString m_ancsControlPath;
+    bool m_ancsNotifSubscribed = false;
+    bool m_ancsDataSubscribed = false;
+    bool m_ancsWriteInFlight = false;
+    QQueue<quint32> m_ancsPendingUids;
+    AncsDataParser m_ancsParser;
+
+    QDBusServiceWatcher m_obexWatcher;
+    QTimer m_reconnectTimer;
+    QTimer m_mapContactGraceTimer;
+};
+
+} // namespace blue
+
+Q_DECLARE_METATYPE(blue::DBusInterfaceMap)
+Q_DECLARE_METATYPE(blue::DBusManagedObjectMap)

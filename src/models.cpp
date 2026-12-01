@@ -1,0 +1,208 @@
+#include "models.h"
+
+namespace blue {
+
+namespace {
+
+QString initialsFor(const QString &title) {
+    const QString trimmed = title.trimmed();
+    if (trimmed.isEmpty())
+        return QStringLiteral("?");
+    const QStringList parts = trimmed.split(' ', Qt::SkipEmptyParts);
+    if (parts.size() >= 2 && parts[0][0].isLetter() && parts[1][0].isLetter())
+        return (QString(parts[0][0]) + QString(parts[1][0])).toUpper();
+    if (trimmed[0].isLetterOrNumber())
+        return trimmed.left(2).toUpper();
+    return QStringLiteral("#");
+}
+
+} // namespace
+
+int ThreadListModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : m_threads.size();
+}
+
+QVariant ThreadListModel::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_threads.size())
+        return {};
+    const StoredThread &t = m_threads[index.row()];
+    switch (role) {
+    case ThreadKeyRole: return t.threadKey;
+    case TitleRole: return t.title;
+    case SubtitleRole: return t.subtitle;
+    case PreviewRole: return t.lastPreview;
+    case TimestampMsRole: return t.lastMessageMs;
+    case UnreadCountRole: return t.unreadCount;
+    case IsGroupRole: return t.isGroup;
+    case GroupConfirmedRole: return t.groupConfirmed;
+    case PinnedRole: return t.pinned;
+    case InitialsRole: return initialsFor(t.title);
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> ThreadListModel::roleNames() const {
+    return {
+        {ThreadKeyRole, "threadKey"},
+        {TitleRole, "title"},
+        {SubtitleRole, "subtitle"},
+        {PreviewRole, "preview"},
+        {TimestampMsRole, "timestampMs"},
+        {UnreadCountRole, "unreadCount"},
+        {IsGroupRole, "isGroup"},
+        {GroupConfirmedRole, "groupConfirmed"},
+        {PinnedRole, "pinned"},
+        {InitialsRole, "initials"},
+    };
+}
+
+void ThreadListModel::setThreads(QVector<StoredThread> threads) {
+    beginResetModel();
+    m_threads = std::move(threads);
+    endResetModel();
+}
+
+int ThreadListModel::indexOfKey(const QString &key) const {
+    for (int i = 0; i < m_threads.size(); ++i)
+        if (m_threads[i].threadKey == key)
+            return i;
+    return -1;
+}
+
+int MessageListModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : m_messages.size();
+}
+
+QVariant MessageListModel::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_messages.size())
+        return {};
+    const StoredMessage &m = m_messages[index.row()];
+    switch (role) {
+    case IdRole: return m.id;
+    case DirectionRole: return m.direction;
+    case SenderAddressRole: return m.senderAddress;
+    case SenderNameRole: return m.senderName.isEmpty() ? m.senderAddress : m.senderName;
+    case BodyRole: return m.body;
+    case TimestampMsRole: return m.timestampMs;
+    case ReadRole: return m.read;
+    case StatusRole: return m.status;
+    case ShowSenderRole: {
+        if (!m_isGroup || m.direction != "in")
+            return false;
+        if (index.row() == 0)
+            return true;
+        const StoredMessage &prev = m_messages[index.row() - 1];
+        return prev.direction != "in" || prev.senderAddress != m.senderAddress;
+    }
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> MessageListModel::roleNames() const {
+    return {
+        {IdRole, "messageId"},
+        {DirectionRole, "direction"},
+        {SenderAddressRole, "senderAddress"},
+        {SenderNameRole, "senderName"},
+        {BodyRole, "body"},
+        {TimestampMsRole, "timestampMs"},
+        {ReadRole, "read"},
+        {StatusRole, "status"},
+        {ShowSenderRole, "showSender"},
+    };
+}
+
+void MessageListModel::setMessages(QVector<StoredMessage> messages, bool isGroup) {
+    beginResetModel();
+    m_messages = std::move(messages);
+    m_isGroup = isGroup;
+    endResetModel();
+}
+
+int DeviceListModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : m_devices.size();
+}
+
+QVariant DeviceListModel::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_devices.size())
+        return {};
+    const BluetoothDeviceInfo &d = m_devices[index.row()];
+    switch (role) {
+    case AddressRole: return d.address;
+    case NameRole: return d.name;
+    case PairedRole: return d.paired;
+    case TrustedRole: return d.trusted;
+    case ConnectedRole: return d.connected;
+    case IsAppleRole: return d.isAppleLikely;
+    case IsSelectedRole: return !m_selectedAddress.isEmpty() && d.address.compare(m_selectedAddress, Qt::CaseInsensitive) == 0;
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> DeviceListModel::roleNames() const {
+    return {
+        {AddressRole, "address"},
+        {NameRole, "name"},
+        {PairedRole, "paired"},
+        {TrustedRole, "trusted"},
+        {ConnectedRole, "connected"},
+        {IsAppleRole, "isApple"},
+        {IsSelectedRole, "isSelected"},
+    };
+}
+
+void DeviceListModel::setDevices(QVector<BluetoothDeviceInfo> devices, const QString &selectedAddress) {
+    beginResetModel();
+    m_devices = std::move(devices);
+    m_selectedAddress = selectedAddress;
+    endResetModel();
+}
+
+int ContactListModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : m_rows.size();
+}
+
+QVariant ContactListModel::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
+        return {};
+    const ContactRow &r = m_rows[index.row()];
+    switch (role) {
+    case DisplayNameRole: return r.displayName;
+    case AddressRole: return r.address;
+    case NormalizedRole: return r.normalized;
+    case KindRole: return r.kind;
+    case LabelRole: return r.label;
+    case InitialsRole: return initialsFor(r.displayName);
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> ContactListModel::roleNames() const {
+    return {
+        {DisplayNameRole, "displayName"},
+        {AddressRole, "address"},
+        {NormalizedRole, "normalized"},
+        {KindRole, "kind"},
+        {LabelRole, "label"},
+        {InitialsRole, "initials"},
+    };
+}
+
+void ContactListModel::setContacts(const QVector<StoredContact> &contacts) {
+    beginResetModel();
+    m_rows.clear();
+    for (const StoredContact &c : contacts) {
+        for (const ContactEndpoint &ep : c.endpoints) {
+            ContactRow r;
+            r.displayName = c.displayName;
+            r.address = ep.rawAddress;
+            r.normalized = ep.normalized;
+            r.kind = ep.kind;
+            r.label = ep.label;
+            m_rows.append(r);
+        }
+    }
+    endResetModel();
+}
+
+} // namespace blue

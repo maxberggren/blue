@@ -1,0 +1,24 @@
+pkgname=blue
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Use your iPhone messages (iMessage, SMS, RCS) over Bluetooth on Omarchy'
+arch=('x86_64' 'aarch64')
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'bluez' 'bluez-obex' 'sqlite')
+makedepends=('gcc' 'make')
+source=()
+sha256sums=()
+options=('!debug')
+
+build() {
+  cd "$startdir/.."
+  ./bin/build
+}
+
+package() {
+  cd "$startdir/.."
+  install -Dm755 build/blue "$pkgdir/usr/bin/blue"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$startdir/blue.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/blue.svg"
+  install -Dm644 "$startdir/blue.desktop" "$pkgdir/usr/share/applications/blue.desktop"
+}

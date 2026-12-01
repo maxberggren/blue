@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Blue
+Name[da]=Blue
+Name[sv]=Blue
+Comment=iMessage, SMS and RCS over Bluetooth from your iPhone
+Comment[da]=iMessage, SMS og RCS over Bluetooth fra din iPhone
+Comment[sv]=iMessage, SMS och RCS över Bluetooth från din iPhone
+Exec=blue %f
+Icon=blue
+Terminal=false
+Categories=Network;Chat;InstantMessaging;
+StartupWMClass=blue

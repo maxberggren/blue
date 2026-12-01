@@ -1,0 +1,317 @@
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "backend.h"
+#include "protocol.h"
+#include "store.h"
+#include "theme.h"
+#include "translator.h"
+
+namespace {
+
+class FakeTransport : public blue::Transport {
+    Q_OBJECT
+public:
+    explicit FakeTransport(QObject *parent = nullptr) : Transport(parent) {
+        m_status.bluetoothAvailable = true;
+        m_status.adapterPowered = true;
+        m_status.obexAvailable = true;
+        m_status.classicConnected = true;
+        m_status.mapConnected = true;
+        m_status.pbapConnected = true;
+        m_status.ancsConnected = true;
+        m_status.targetAddress = QStringLiteral("AA:BB:CC:DD:EE:FF");
+        m_status.targetName = QStringLiteral("Test iPhone");
+    }
+
+    blue::TransportStatus status() const override { return m_status; }
+    QVector<blue::BluetoothDeviceInfo> devices() const override { return m_devices; }
+
+    void start() override {}
+    void stop() override {}
+    void setTargetDevice(const QString &address, const QString &name) override {
+        m_status.targetAddress = address;
+        m_status.targetName = name;
+        emit statusChanged();
+    }
+    void clearTargetDevice() override {
+        m_status.targetAddress.clear();
+        m_status.targetName.clear();
+        emit statusChanged();
+    }
+    void refreshDevices() override {}
+    void setScanning(bool enabled) override { m_status.scanning = enabled; emit statusChanged(); }
+    void connectDevice(const QString &) override {}
+    void syncContacts() override {}
+    void syncInbox() override {}
+    void sendMessage(const QString &requestId, const QStringList &recipients, const QString &body) override {
+        lastRecipients = recipients;
+        lastBody = body;
+        lastRequestId = requestId;
+        if (autoCompleteSend)
+            emit sendFinished(requestId, QStringLiteral("sent"), {});
+    }
+    void markMessageRead(const QString &mapHandle) override { markedReadHandles.append(mapHandle); }
+    void showDesktopNotification(const QString &title, const QString &body, const QString &) override {
+        lastNotifTitle = title;
+        lastNotifBody = body;
+    }
+
+    void injectIncoming(const blue::IncomingMessage &m) { emit messageReceived(m); }
+    void injectAncs(const blue::AncsNotification &n) { emit ancsNotificationReceived(n); }
+    void injectContacts(const QVector<blue::ContactRecord> &c) { emit contactsSynced(c); }
+
+    blue::TransportStatus m_status;
+    QVector<blue::BluetoothDeviceInfo> m_devices;
+    QStringList lastRecipients;
+    QString lastBody;
+    QString lastRequestId;
+    QStringList markedReadHandles;
+    QString lastNotifTitle;
+    QString lastNotifBody;
+    bool autoCompleteSend = true;
+};
+
+} // namespace
+
+class BlueTests : public QObject {
+    Q_OBJECT
+
+private slots:
+    void addressNormalizationAndInjectionGuard() {
+        QCOMPARE(blue::normalizeAddress("+46 (70) 555-0142"), QString("+46705550142"));
+        QCOMPARE(blue::normalizeAddress("0046 70 555 0142"), QString("+46705550142"));
+        QCOMPARE(blue::normalizeAddress("  Alice@iCloud.COM "), QString("alice@icloud.com"));
+        QVERIFY(blue::isEmailAddress("alice@icloud.com"));
+        QVERIFY(blue::isValidRecipient("+1 415 555 0199"));
+        QVERIFY(!blue::isValidRecipient("+15551234\r\nTEL:+19999999"));
+        QVERIFY(!blue::isValidRecipient("alice@icloud.com;TYPE=HOME"));
+        QVERIFY(!blue::isValidRecipient("foo:bar"));
+        QVERIFY(!blue::isValidRecipient("12"));
+    }
+
+    void bMessageRoundTripAndByteStuffing() {
+        QString err;
+        const QString body = "Hello!\nEND:MSG\n/END:MSG\nUnicode: åäö 🚀";
+        const QByteArray raw = blue::buildBMessage({"+46 70 555 0142", "nora@example.org"}, body, &err);
+        QVERIFY2(!raw.isEmpty(), qPrintable(err));
+        QVERIFY(raw.contains("TYPE:SMS_GSM\r\n"));
+        QVERIFY(raw.contains("TEL:+46705550142\r\n"));
+        QVERIFY(raw.contains("EMAIL:nora@example.org\r\n"));
+        QVERIFY(raw.contains("/END:MSG\r\n"));
+
+        const auto parsed = blue::parseBMessage(raw);
+        QVERIFY(parsed.valid);
+        QCOMPARE(parsed.recipients, QStringList({"+46705550142", "nora@example.org"}));
+        QCOMPARE(parsed.body, body);
+
+        // Reject invalid recipient before generating payload.
+        QString badErr;
+        QVERIFY(blue::buildBMessage({"bad\nTEL:+1999"}, "hi", &badErr).isEmpty());
+        QVERIFY(!badErr.isEmpty());
+    }
+
+    void vCardParsingWithAppleLabelsAndFolding() {
+        const QByteArray vcf =
+            "BEGIN:VCARD\r\n"
+            "VERSION:3.0\r\n"
+            "FN:Maja Lind\r\n"
+            "item1.TEL;TYPE=CELL:+46 70 555\r\n"
+            " 0142\r\n"
+            "item1.X-ABLabel:_$!<Mobile>!$_\r\n"
+            "item2.EMAIL;TYPE=INTERNET:maja@example.com\r\n"
+            "item2.X-ABLabel:Apple ID\r\n"
+            "END:VCARD\r\n"
+            "BEGIN:VCARD\r\n"
+            "VERSION:3.0\r\n"
+            "N:Rivera;Sam;;;\r\n"
+            "TEL;TYPE=IPHONE:+1 415 555 0199\r\n"
+            "END:VCARD\r\n";
+
+        const auto contacts = blue::parseVCardStream(vcf);
+        QCOMPARE(contacts.size(), 2);
+        QCOMPARE(contacts[0].displayName, QString("Maja Lind"));
+        QCOMPARE(contacts[0].endpoints.size(), 2);
+        QCOMPARE(contacts[0].endpoints[0].normalized, QString("+46705550142"));
+        QCOMPARE(contacts[0].endpoints[0].label, QString("Mobile"));
+        QCOMPARE(contacts[0].endpoints[1].normalized, QString("maja@example.com"));
+        QCOMPARE(contacts[0].endpoints[1].label, QString("Apple ID"));
+        QCOMPARE(contacts[1].displayName, QString("Sam Rivera"));
+        QCOMPARE(contacts[1].endpoints[0].label, QString("iPhone"));
+    }
+
+    void ancsBinaryDecodeAndGroupCorrelation() {
+        QByteArray evBytes(8, '\0');
+        evBytes[0] = 0x00; // Added
+        evBytes[1] = 0x00; // Live (not PreExisting)
+        evBytes[2] = 0x04; // Social
+        evBytes[3] = 0x01;
+        evBytes[4] = 0x2A; // uid = 42
+        const auto ev = blue::parseAncsNotificationSource(evBytes);
+        QVERIFY(ev.has_value());
+        QCOMPARE(ev->uid, quint32(42));
+
+        const QByteArray cmd = blue::buildAncsGetAttributesCommand(42);
+        QCOMPARE(quint8(cmd[0]), quint8(0x00));
+        QCOMPARE(quint8(cmd[1]), quint8(42));
+
+        // Build a fragmented ANCS Data Source response.
+        auto appendAttr = [](QByteArray &buf, quint8 id, const QByteArray &val) {
+            buf.append(char(id));
+            buf.append(char(val.size() & 0xFF));
+            buf.append(char((val.size() >> 8) & 0xFF));
+            buf.append(val);
+        };
+        QByteArray resp;
+        resp.append(char(0x00));
+        resp.append(char(42)); resp.append(char(0)); resp.append(char(0)); resp.append(char(0));
+        appendAttr(resp, 0x00, "com.apple.MobileSMS");
+        appendAttr(resp, 0x01, "Maja Lind");
+        appendAttr(resp, 0x02, "Weekend Climb");
+        appendAttr(resp, 0x03, "Bringing extra chalk!");
+        appendAttr(resp, 0x05, "20261201T150000");
+
+        blue::AncsDataParser parser;
+        const auto part1 = parser.feed(resp.left(18), 10000);
+        QVERIFY(part1.isEmpty());
+        const auto part2 = parser.feed(resp.mid(18), 10050);
+        QCOMPARE(part2.size(), 1);
+        QCOMPARE(part2[0].appId, QString("com.apple.MobileSMS"));
+        QCOMPARE(part2[0].subtitle, QString("Weekend Climb"));
+
+        blue::GroupCorrelator corr;
+        corr.recordNotification(part2[0]);
+        const auto match = corr.matchIncoming("Bringing extra chalk!", 12000);
+        QVERIFY(match.matched);
+        QVERIFY(!match.isUnnamedGroup);
+        QCOMPARE(match.displayTitle, QString("Weekend Climb"));
+        QCOMPARE(match.groupKey, QString("group:named:Weekend Climb"));
+    }
+
+    void storeMergesPhoneAndEmailForSameContactAndDeduplicates() {
+        QTemporaryDir dir;
+        blue::Store store;
+        QString err;
+        QVERIFY2(store.open(dir.filePath("test.db"), &err), qPrintable(err));
+
+        QVector<blue::ContactRecord> contacts;
+        contacts.append({"Maja Lind", {}, {
+            {"+46 70 555 0142", "+46705550142", "phone", "iPhone"},
+            {"maja@example.com", "maja@example.com", "email", "Apple ID"},
+        }});
+        QVERIFY(store.replaceContacts(contacts));
+
+        QString t1, t2;
+        const QString k1 = store.resolveDirectThreadKey("+46705550142", &t1);
+        const QString k2 = store.resolveDirectThreadKey("maja@example.com", &t2);
+        QCOMPARE(k1, k2);
+        QCOMPARE(t1, QString("Maja Lind"));
+
+        bool inserted = false;
+        QVERIFY(store.recordIncomingMessage(k1, t1, false, {"+46705550142"},
+                                            "+46705550142", "Maja Lind", "Hi!", 100000, false, "h1", &inserted));
+        QVERIFY(inserted);
+        // Same message within 2s bucket from backfill should deduplicate.
+        QVERIFY(store.recordIncomingMessage(k1, t1, false, {"+46705550142"},
+                                            "+46705550142", "Maja Lind", "Hi!", 100500, false, "h1", &inserted));
+        QVERIFY(!inserted);
+        QCOMPARE(store.listMessages(k1).size(), 1);
+    }
+
+    void backendSendAndGroupConfirmationFlow() {
+        QTemporaryDir dir;
+        FakeTransport transport;
+        blue::Backend backend(dir.filePath("blue.db"), &transport);
+        backend.setWindowFocused(false);
+
+        transport.injectContacts({
+            {"Maja Lind", {}, {{"+46705550142", "+46705550142", "phone", "iPhone"}}},
+            {"Nora Chen", {}, {{"nora@example.org", "nora@example.org", "email", "iCloud"}}},
+        });
+
+        const QString key = backend.startConversation("+46705550142");
+        QVERIFY(!key.isEmpty());
+        QCOMPARE(backend.activeThreadTitle(), QString("Maja Lind"));
+        QVERIFY(backend.sendText("Hello Maja!"));
+        QCOMPARE(transport.lastRecipients, QStringList({"+46705550142"}));
+        QCOMPARE(transport.lastBody, QString("Hello Maja!"));
+
+        // Inject an ANCS group notification + MAP message: group starts unconfirmed.
+        blue::AncsNotification n;
+        n.uid = 7;
+        n.appId = "com.apple.MobileSMS";
+        n.title = "Maja Lind";
+        n.subtitle = "Climbing Crew";
+        n.message = "See you at 10!";
+        n.receivedMs = QDateTime::currentMSecsSinceEpoch();
+        transport.injectAncs(n);
+
+        blue::IncomingMessage inMsg;
+        inMsg.mapHandle = "msg-99";
+        inMsg.senderAddress = "+46705550142";
+        inMsg.body = "See you at 10!";
+        inMsg.timestampMs = n.receivedMs + 100;
+        transport.injectIncoming(inMsg);
+
+        backend.selectThread("group:named:Climbing Crew");
+        QVERIFY(backend.activeThreadIsGroup());
+        QVERIFY(!backend.activeThreadGroupConfirmed());
+        QVERIFY(!backend.sendText("Blocked until confirmed"));
+        QVERIFY(backend.confirmGroupRoster("+46705550142, nora@example.org"));
+        QVERIFY(backend.activeThreadGroupConfirmed());
+        QVERIFY(backend.sendText("On my way!"));
+        QCOMPARE(transport.lastRecipients, QStringList({"+46705550142", "nora@example.org"}));
+    }
+
+    void themeFallsBackAndReadsAccent() {
+        QTemporaryDir dir;
+        Theme fallback(dir.path());
+        QCOMPARE(fallback.accent(), QString("#FFD60A"));
+        QCOMPARE(fallback.accentForeground(), QString("black"));
+
+        QDir(dir.path()).mkpath("theme");
+        writeFile(dir.path() + "/theme/colors.toml", "accent = \"#112233\"\n");
+        Theme loaded(dir.path());
+        QCOMPARE(loaded.accent(), QString("#112233"));
+        QCOMPARE(loaded.accentForeground(), QString("white"));
+    }
+
+    void themeFollowsHyprlandRounding() {
+        QTemporaryDir dir;
+        const QString response = dir.filePath("response.json");
+        const QString command = dir.filePath("hyprctl");
+        writeFile(command, "#!/bin/sh\ncat '" + response.toUtf8() + "'\n");
+        QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        writeFile(response, "{\"int\":0}");
+
+        Theme theme(dir.path(), nullptr, command);
+        QCOMPARE(theme.radius(), 0);
+        writeFile(response, "{\"int\":8}");
+        QTRY_COMPARE(theme.radius(), 8);
+    }
+
+    void translatorFollowsLanguageAndPlurals() {
+        QTemporaryDir dir;
+        writeFile(dir.path() + "/language", "da\n");
+        writeFile(dir.path() + "/en.json", R"({"%n contacts": {"one": "%n contact", "other": "%n contacts"}})");
+        writeFile(dir.path() + "/da.json", R"({"Send": "Send", "Messages": "Beskeder", "%n contacts": {"one": "%n kontakt", "other": "%n kontakter"}})");
+
+        Translator translator(dir.path() + "/language", dir.path());
+        QCOMPARE(translator.language(), QString("da"));
+        QCOMPARE(translator.translate("Main", "Messages"), QString("Beskeder"));
+        QCOMPARE(translator.translate("Main", "%n contacts", nullptr, 1), QString("%n kontakt"));
+        QCOMPARE(translator.translate("Main", "%n contacts", nullptr, 5), QString("%n kontakter"));
+    }
+
+private:
+    static void writeFile(const QString &path, const QByteArray &contents) {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(f.write(contents), contents.size());
+    }
+};
+
+QTEST_MAIN(BlueTests)
+#include "blue_tests.moc"

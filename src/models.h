@@ -1,0 +1,130 @@
+#pragma once
+
+#include "store.h"
+#include "transport.h"
+
+#include <QAbstractListModel>
+
+namespace blue {
+
+class ThreadListModel : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        ThreadKeyRole = Qt::UserRole + 1,
+        TitleRole,
+        SubtitleRole,
+        PreviewRole,
+        TimestampMsRole,
+        UnreadCountRole,
+        IsGroupRole,
+        GroupConfirmedRole,
+        PinnedRole,
+        InitialsRole,
+    };
+
+    explicit ThreadListModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void setThreads(QVector<StoredThread> threads);
+    const QVector<StoredThread> &threads() const { return m_threads; }
+    int indexOfKey(const QString &key) const;
+
+private:
+    QVector<StoredThread> m_threads;
+};
+
+class MessageListModel : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        IdRole = Qt::UserRole + 1,
+        DirectionRole,
+        SenderAddressRole,
+        SenderNameRole,
+        BodyRole,
+        TimestampMsRole,
+        ReadRole,
+        StatusRole,
+        ShowSenderRole,
+    };
+
+    explicit MessageListModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void setMessages(QVector<StoredMessage> messages, bool isGroup);
+
+private:
+    QVector<StoredMessage> m_messages;
+    bool m_isGroup = false;
+};
+
+class DeviceListModel : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        AddressRole = Qt::UserRole + 1,
+        NameRole,
+        PairedRole,
+        TrustedRole,
+        ConnectedRole,
+        IsAppleRole,
+        IsSelectedRole,
+    };
+
+    explicit DeviceListModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void setDevices(QVector<BluetoothDeviceInfo> devices, const QString &selectedAddress);
+
+private:
+    QVector<BluetoothDeviceInfo> m_devices;
+    QString m_selectedAddress;
+};
+
+class ContactListModel : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        DisplayNameRole = Qt::UserRole + 1,
+        AddressRole,
+        NormalizedRole,
+        KindRole,
+        LabelRole,
+        InitialsRole,
+    };
+
+    struct ContactRow {
+        QString displayName;
+        QString address;
+        QString normalized;
+        QString kind;
+        QString label;
+    };
+
+    explicit ContactListModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void setContacts(const QVector<StoredContact> &contacts);
+
+private:
+    QVector<ContactRow> m_rows;
+};
+
+} // namespace blue

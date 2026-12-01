@@ -1,0 +1,838 @@
+#include "store.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <sqlite3.h>
+
+namespace blue {
+
+namespace {
+
+QString serializeList(const QStringList &list) {
+    QJsonArray arr;
+    for (const QString &s : list)
+        arr.append(s);
+    return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+}
+
+QStringList deserializeList(const QString &json) {
+    QStringList out;
+    const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+    if (!doc.isArray())
+        return out;
+    for (const QJsonValue &v : doc.array()) {
+        const QString s = v.toString().trimmed();
+        if (!s.isEmpty())
+            out.append(s);
+    }
+    return out;
+}
+
+QString colText(sqlite3_stmt *stmt, int col) {
+    const unsigned char *p = sqlite3_column_text(stmt, col);
+    return p ? QString::fromUtf8(reinterpret_cast<const char *>(p)) : QString();
+}
+
+void bindText(sqlite3_stmt *stmt, int idx, const QString &s) {
+    const QByteArray utf8 = s.toUtf8();
+    sqlite3_bind_text(stmt, idx, utf8.constData(), utf8.size(), SQLITE_TRANSIENT);
+}
+
+} // namespace
+
+Store::~Store() {
+    close();
+}
+
+bool Store::open(const QString &dbPath, QString *errorOut) {
+    close();
+    const QFileInfo fi(dbPath);
+    if (!fi.dir().exists())
+        fi.dir().mkpath(".");
+    QFile::setPermissions(fi.dir().absolutePath(),
+                          QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+
+    const QByteArray pathBytes = dbPath.toUtf8();
+    if (sqlite3_open(pathBytes.constData(), &m_db) != SQLITE_OK) {
+        if (errorOut)
+            *errorOut = m_db ? QString::fromUtf8(sqlite3_errmsg(m_db)) : QStringLiteral("Failed to open SQLite database.");
+        close();
+        return false;
+    }
+
+    QFile::setPermissions(dbPath, QFile::ReadOwner | QFile::WriteOwner);
+    sqlite3_busy_timeout(m_db, 5000);
+
+    const char *schema = R"SQL(
+        PRAGMA journal_mode = WAL;
+        PRAGMA foreign_keys = ON;
+
+        CREATE TABLE IF NOT EXISTS meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS contacts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            display_name TEXT NOT NULL,
+            organization TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE IF NOT EXISTS contact_endpoints (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+            raw_address TEXT NOT NULL,
+            normalized TEXT NOT NULL,
+            last_digits TEXT NOT NULL DEFAULT '',
+            kind TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_endpoints_norm ON contact_endpoints(normalized);
+        CREATE INDEX IF NOT EXISTS idx_endpoints_digits ON contact_endpoints(last_digits);
+
+        CREATE TABLE IF NOT EXISTS threads (
+            thread_key TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            is_group INTEGER NOT NULL DEFAULT 0,
+            reply_addresses TEXT NOT NULL DEFAULT '[]',
+            group_confirmed INTEGER NOT NULL DEFAULT 0,
+            pinned INTEGER NOT NULL DEFAULT 0,
+            last_message_ms INTEGER NOT NULL DEFAULT 0,
+            last_preview TEXT NOT NULL DEFAULT '',
+            unread_count INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            dedupe_key TEXT UNIQUE,
+            thread_key TEXT NOT NULL REFERENCES threads(thread_key) ON DELETE CASCADE,
+            direction TEXT NOT NULL,
+            sender_address TEXT NOT NULL DEFAULT '',
+            sender_name TEXT NOT NULL DEFAULT '',
+            body TEXT NOT NULL,
+            timestamp_ms INTEGER NOT NULL,
+            read INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL DEFAULT 'received',
+            map_handle TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_key, timestamp_ms, id);
+        CREATE INDEX IF NOT EXISTS idx_messages_handle ON messages(map_handle);
+    )SQL";
+
+    if (!exec(schema, errorOut)) {
+        close();
+        return false;
+    }
+    return true;
+}
+
+void Store::close() {
+    if (m_db) {
+        sqlite3_close(m_db);
+        m_db = nullptr;
+    }
+}
+
+bool Store::exec(const char *sql, QString *errorOut) {
+    char *err = nullptr;
+    const int rc = sqlite3_exec(m_db, sql, nullptr, nullptr, &err);
+    if (rc != SQLITE_OK) {
+        if (errorOut && err)
+            *errorOut = QString::fromUtf8(err);
+        if (err)
+            sqlite3_free(err);
+        return false;
+    }
+    return true;
+}
+
+QString Store::meta(const QString &key, const QString &defaultValue) const {
+    if (!m_db)
+        return defaultValue;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, "SELECT value FROM meta WHERE key = ?1", -1, &stmt, nullptr) != SQLITE_OK)
+        return defaultValue;
+    bindText(stmt, 1, key);
+    QString val = defaultValue;
+    if (sqlite3_step(stmt) == SQLITE_ROW)
+        val = colText(stmt, 0);
+    sqlite3_finalize(stmt);
+    return val;
+}
+
+bool Store::setMeta(const QString &key, const QString &value) {
+    if (!m_db)
+        return false;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    bindText(stmt, 1, key);
+    bindText(stmt, 2, value);
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+bool Store::replaceContacts(const QVector<ContactRecord> &contacts) {
+    if (!m_db)
+        return false;
+    if (!exec("BEGIN IMMEDIATE;"))
+        return false;
+
+    if (!exec("DELETE FROM contact_endpoints; DELETE FROM contacts;")) {
+        exec("ROLLBACK;");
+        return false;
+    }
+
+    sqlite3_stmt *insContact = nullptr;
+    sqlite3_stmt *insEp = nullptr;
+    sqlite3_prepare_v2(m_db, "INSERT INTO contacts(display_name, organization) VALUES (?1, ?2)", -1, &insContact, nullptr);
+    sqlite3_prepare_v2(m_db,
+                       "INSERT INTO contact_endpoints(contact_id, raw_address, normalized, last_digits, kind, label) "
+                       "VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                       -1, &insEp, nullptr);
+
+    for (const ContactRecord &c : contacts) {
+        sqlite3_reset(insContact);
+        bindText(insContact, 1, c.displayName);
+        bindText(insContact, 2, c.organization);
+        if (sqlite3_step(insContact) != SQLITE_DONE)
+            continue;
+        const qint64 cid = sqlite3_last_insert_rowid(m_db);
+        for (const ContactEndpoint &ep : c.endpoints) {
+            sqlite3_reset(insEp);
+            sqlite3_bind_int64(insEp, 1, cid);
+            bindText(insEp, 2, ep.rawAddress);
+            bindText(insEp, 3, ep.normalized);
+            bindText(insEp, 4, ep.kind == "phone" ? lastDigitsKey(ep.normalized) : QString());
+            bindText(insEp, 5, ep.kind);
+            bindText(insEp, 6, ep.label);
+            sqlite3_step(insEp);
+        }
+    }
+
+    sqlite3_finalize(insContact);
+    sqlite3_finalize(insEp);
+
+    if (!exec("COMMIT;")) {
+        exec("ROLLBACK;");
+        return false;
+    }
+
+    // Update display titles on existing direct threads when contacts refresh.
+    const auto threads = listThreads();
+    for (const StoredThread &t : threads) {
+        if (t.isGroup || t.replyAddresses.isEmpty())
+            continue;
+        if (const auto c = findUniqueContactForAddress(t.replyAddresses.first())) {
+            sqlite3_stmt *upd = nullptr;
+            if (sqlite3_prepare_v2(m_db, "UPDATE threads SET title = ?1 WHERE thread_key = ?2", -1, &upd, nullptr) == SQLITE_OK) {
+                bindText(upd, 1, c->displayName);
+                bindText(upd, 2, t.threadKey);
+                sqlite3_step(upd);
+                sqlite3_finalize(upd);
+            }
+        }
+    }
+    return true;
+}
+
+QVector<StoredContact> Store::listContacts(const QString &query) const {
+    QVector<StoredContact> out;
+    if (!m_db)
+        return out;
+
+    sqlite3_stmt *stmt = nullptr;
+    const QString sql = query.trimmed().isEmpty()
+                            ? QStringLiteral("SELECT id, display_name, organization FROM contacts ORDER BY display_name COLLATE NOCASE")
+                            : QStringLiteral("SELECT DISTINCT c.id, c.display_name, c.organization FROM contacts c "
+                                             "LEFT JOIN contact_endpoints e ON e.contact_id = c.id "
+                                             "WHERE c.display_name LIKE ?1 OR e.raw_address LIKE ?1 OR e.normalized LIKE ?1 "
+                                             "ORDER BY c.display_name COLLATE NOCASE LIMIT 100");
+    if (sqlite3_prepare_v2(m_db, sql.toUtf8().constData(), -1, &stmt, nullptr) != SQLITE_OK)
+        return out;
+    if (!query.trimmed().isEmpty())
+        bindText(stmt, 1, "%" + query.trimmed() + "%");
+
+    QHash<qint64, int> idxById;
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        StoredContact c;
+        c.id = sqlite3_column_int64(stmt, 0);
+        c.displayName = colText(stmt, 1);
+        c.organization = colText(stmt, 2);
+        idxById.insert(c.id, out.size());
+        out.append(c);
+    }
+    sqlite3_finalize(stmt);
+
+    if (out.isEmpty())
+        return out;
+
+    sqlite3_stmt *epStmt = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "SELECT contact_id, raw_address, normalized, kind, label FROM contact_endpoints ORDER BY id",
+                           -1, &epStmt, nullptr) == SQLITE_OK) {
+        while (sqlite3_step(epStmt) == SQLITE_ROW) {
+            const qint64 cid = sqlite3_column_int64(epStmt, 0);
+            if (!idxById.contains(cid))
+                continue;
+            ContactEndpoint ep;
+            ep.rawAddress = colText(epStmt, 1);
+            ep.normalized = colText(epStmt, 2);
+            ep.kind = colText(epStmt, 3);
+            ep.label = colText(epStmt, 4);
+            out[idxById.value(cid)].endpoints.append(ep);
+        }
+        sqlite3_finalize(epStmt);
+    }
+    return out;
+}
+
+std::optional<StoredContact> Store::findUniqueContactForAddress(const QString &address) const {
+    if (!m_db)
+        return std::nullopt;
+    const QString norm = normalizeAddress(address);
+    if (norm.isEmpty())
+        return std::nullopt;
+
+    auto findBySql = [&](const char *sql, const QString &param) -> std::optional<StoredContact> {
+        sqlite3_stmt *stmt = nullptr;
+        if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK)
+            return std::nullopt;
+        bindText(stmt, 1, param);
+        QVector<StoredContact> matches;
+        while (sqlite3_step(stmt) == SQLITE_ROW) {
+            StoredContact c;
+            c.id = sqlite3_column_int64(stmt, 0);
+            c.displayName = colText(stmt, 1);
+            c.organization = colText(stmt, 2);
+            matches.append(c);
+        }
+        sqlite3_finalize(stmt);
+        if (matches.size() != 1)
+            return std::nullopt;
+
+        // Populate endpoints.
+        sqlite3_stmt *ep = nullptr;
+        if (sqlite3_prepare_v2(m_db,
+                               "SELECT raw_address, normalized, kind, label FROM contact_endpoints WHERE contact_id = ?1",
+                               -1, &ep, nullptr) == SQLITE_OK) {
+            sqlite3_bind_int64(ep, 1, matches[0].id);
+            while (sqlite3_step(ep) == SQLITE_ROW) {
+                ContactEndpoint e;
+                e.rawAddress = colText(ep, 0);
+                e.normalized = colText(ep, 1);
+                e.kind = colText(ep, 2);
+                e.label = colText(ep, 3);
+                matches[0].endpoints.append(e);
+            }
+            sqlite3_finalize(ep);
+        }
+        return matches[0];
+    };
+
+    if (auto exact = findBySql("SELECT DISTINCT c.id, c.display_name, c.organization FROM contacts c "
+                               "JOIN contact_endpoints e ON e.contact_id = c.id WHERE e.normalized = ?1",
+                               norm)) {
+        return exact;
+    }
+
+    if (!isEmailAddress(norm)) {
+        const QString digits = lastDigitsKey(norm);
+        if (digits.size() >= 7) {
+            return findBySql("SELECT DISTINCT c.id, c.display_name, c.organization FROM contacts c "
+                             "JOIN contact_endpoints e ON e.contact_id = c.id WHERE e.kind = 'phone' AND e.last_digits = ?1",
+                             digits);
+        }
+    }
+    return std::nullopt;
+}
+
+QString Store::resolveSingleAddressForName(const QString &name) const {
+    if (!m_db || name.trimmed().isEmpty())
+        return {};
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "SELECT e.normalized FROM contacts c "
+                           "JOIN contact_endpoints e ON e.contact_id = c.id "
+                           "WHERE lower(c.display_name) = lower(?1)",
+                           -1, &stmt, nullptr) != SQLITE_OK)
+        return {};
+    bindText(stmt, 1, name.trimmed());
+    QStringList addrs;
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        const QString a = colText(stmt, 0);
+        if (!addrs.contains(a))
+            addrs.append(a);
+    }
+    sqlite3_finalize(stmt);
+    return addrs.size() == 1 ? addrs.first() : QString();
+}
+
+int Store::contactCount() const {
+    if (!m_db)
+        return 0;
+    sqlite3_stmt *stmt = nullptr;
+    int count = 0;
+    if (sqlite3_prepare_v2(m_db, "SELECT COUNT(*) FROM contacts", -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            count = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+    return count;
+}
+
+QString Store::resolveDirectThreadKey(const QString &address, QString *displayTitleOut) const {
+    const QString norm = normalizeAddress(address);
+    if (const auto contact = findUniqueContactForAddress(norm)) {
+        if (displayTitleOut)
+            *displayTitleOut = contact->displayName;
+        return QStringLiteral("contact:%1").arg(contact->id);
+    }
+    if (displayTitleOut)
+        *displayTitleOut = address.trimmed().isEmpty() ? norm : address.trimmed();
+    return QStringLiteral("addr:%1").arg(norm);
+}
+
+QString Store::makeDedupeKey(const QString &senderNormalized, qint64 timestampMs, const QString &body) {
+    // Round timestamp to 2-second buckets so MNS live events and inbox backfill
+    // listings for the same message collapse cleanly without relying on MAP handles.
+    const qint64 bucket = timestampMs / 2000;
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    h.addData(senderNormalized.toUtf8());
+    h.addData("|");
+    h.addData(QByteArray::number(bucket));
+    h.addData("|");
+    h.addData(body.trimmed().toUtf8());
+    return QString::fromLatin1(h.result().toHex().left(32));
+}
+
+bool Store::ensureDirectThread(const QString &address, const QString &displayName, QString *threadKeyOut) {
+    if (!m_db)
+        return false;
+    const QString norm = normalizeAddress(address);
+    if (norm.isEmpty())
+        return false;
+    QString resolvedTitle;
+    const QString key = resolveDirectThreadKey(norm, &resolvedTitle);
+    const QString title = !displayName.trimmed().isEmpty() ? displayName.trimmed() : resolvedTitle;
+    if (threadKeyOut)
+        *threadKeyOut = key;
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "INSERT OR IGNORE INTO threads(thread_key, title, is_group, reply_addresses, group_confirmed, last_message_ms) "
+                           "VALUES (?1, ?2, 0, ?3, 1, ?4)",
+                           -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    bindText(stmt, 1, key);
+    bindText(stmt, 2, title);
+    bindText(stmt, 3, serializeList({norm}));
+    sqlite3_bind_int64(stmt, 4, QDateTime::currentMSecsSinceEpoch());
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+bool Store::recordIncomingMessage(const QString &threadKey,
+                                  const QString &threadTitle,
+                                  bool isGroup,
+                                  const QStringList &replyAddresses,
+                                  const QString &senderAddress,
+                                  const QString &senderName,
+                                  const QString &body,
+                                  qint64 timestampMs,
+                                  bool read,
+                                  const QString &mapHandle,
+                                  bool *insertedOut) {
+    if (insertedOut)
+        *insertedOut = false;
+    if (!m_db || threadKey.isEmpty() || body.isEmpty())
+        return false;
+
+    const QString senderNorm = normalizeAddress(senderAddress);
+    const QString dedupe = makeDedupeKey(senderNorm, timestampMs, body);
+
+    // Ensure thread row exists.
+    sqlite3_stmt *insThread = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "INSERT OR IGNORE INTO threads(thread_key, title, is_group, reply_addresses, group_confirmed, last_message_ms) "
+                           "VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                           -1, &insThread, nullptr) != SQLITE_OK)
+        return false;
+    bindText(insThread, 1, threadKey);
+    bindText(insThread, 2, threadTitle);
+    sqlite3_bind_int(insThread, 3, isGroup ? 1 : 0);
+    bindText(insThread, 4, serializeList(replyAddresses));
+    sqlite3_bind_int(insThread, 5, isGroup ? 0 : 1);
+    sqlite3_bind_int64(insThread, 6, timestampMs);
+    sqlite3_step(insThread);
+    sqlite3_finalize(insThread);
+
+    // For direct conversations, update the reply address to the most recent
+    // incoming address (e.g. phone vs Apple ID email) so replies land on the
+    // active route.
+    if (!isGroup && !senderNorm.isEmpty()) {
+        sqlite3_stmt *updReply = nullptr;
+        if (sqlite3_prepare_v2(m_db,
+                               "UPDATE threads SET reply_addresses = ?1, title = CASE WHEN title = '' THEN ?2 ELSE title END "
+                               "WHERE thread_key = ?3",
+                               -1, &updReply, nullptr) == SQLITE_OK) {
+            bindText(updReply, 1, serializeList({senderNorm}));
+            bindText(updReply, 2, threadTitle);
+            bindText(updReply, 3, threadKey);
+            sqlite3_step(updReply);
+            sqlite3_finalize(updReply);
+        }
+    }
+
+    // If a named/unnamed group gets a sender not in the confirmed roster,
+    // invalidate confirmation so we never accidentally reply to a stale group list.
+    if (isGroup && !senderNorm.isEmpty()) {
+        if (const auto existing = getThread(threadKey)) {
+            if (existing->groupConfirmed && !existing->replyAddresses.contains(senderNorm)) {
+                QStringList updated = existing->replyAddresses;
+                updated.append(senderNorm);
+                setThreadGroupRoster(threadKey, updated, false);
+            }
+        }
+    }
+
+    sqlite3_stmt *insMsg = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "INSERT OR IGNORE INTO messages(dedupe_key, thread_key, direction, sender_address, sender_name, body, timestamp_ms, read, status, map_handle) "
+                           "VALUES (?1, ?2, 'in', ?3, ?4, ?5, ?6, ?7, 'received', ?8)",
+                           -1, &insMsg, nullptr) != SQLITE_OK)
+        return false;
+    bindText(insMsg, 1, dedupe);
+    bindText(insMsg, 2, threadKey);
+    bindText(insMsg, 3, senderNorm);
+    bindText(insMsg, 4, senderName);
+    bindText(insMsg, 5, body);
+    sqlite3_bind_int64(insMsg, 6, timestampMs);
+    sqlite3_bind_int(insMsg, 7, read ? 1 : 0);
+    bindText(insMsg, 8, mapHandle);
+    const bool ok = sqlite3_step(insMsg) == SQLITE_DONE;
+    const bool inserted = ok && sqlite3_changes(m_db) > 0;
+    sqlite3_finalize(insMsg);
+
+    if (inserted) {
+        refreshThreadStats(threadKey);
+        if (insertedOut)
+            *insertedOut = true;
+    }
+    return ok;
+}
+
+qint64 Store::recordOutgoingMessage(const QString &threadKey,
+                                    const QString &threadTitle,
+                                    bool isGroup,
+                                    const QStringList &recipients,
+                                    const QString &body,
+                                    qint64 timestampMs,
+                                    const QString &status) {
+    if (!m_db || threadKey.isEmpty() || body.isEmpty())
+        return -1;
+
+    sqlite3_stmt *insThread = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "INSERT OR IGNORE INTO threads(thread_key, title, is_group, reply_addresses, group_confirmed, last_message_ms) "
+                           "VALUES (?1, ?2, ?3, ?4, 1, ?5)",
+                           -1, &insThread, nullptr) == SQLITE_OK) {
+        bindText(insThread, 1, threadKey);
+        bindText(insThread, 2, threadTitle);
+        sqlite3_bind_int(insThread, 3, isGroup ? 1 : 0);
+        bindText(insThread, 4, serializeList(recipients));
+        sqlite3_bind_int64(insThread, 5, timestampMs);
+        sqlite3_step(insThread);
+        sqlite3_finalize(insThread);
+    }
+
+    sqlite3_stmt *insMsg = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "INSERT INTO messages(dedupe_key, thread_key, direction, sender_address, sender_name, body, timestamp_ms, read, status, map_handle) "
+                           "VALUES (NULL, ?1, 'out', '', '', ?2, ?3, 1, ?4, '')",
+                           -1, &insMsg, nullptr) != SQLITE_OK)
+        return -1;
+    bindText(insMsg, 1, threadKey);
+    bindText(insMsg, 2, body);
+    sqlite3_bind_int64(insMsg, 3, timestampMs);
+    bindText(insMsg, 4, status);
+    qint64 rowId = -1;
+    if (sqlite3_step(insMsg) == SQLITE_DONE)
+        rowId = sqlite3_last_insert_rowid(m_db);
+    sqlite3_finalize(insMsg);
+
+    if (rowId > 0)
+        refreshThreadStats(threadKey);
+    return rowId;
+}
+
+bool Store::updateMessageStatus(qint64 messageId, const QString &status) {
+    if (!m_db || messageId <= 0)
+        return false;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, "UPDATE messages SET status = ?1 WHERE id = ?2", -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    bindText(stmt, 1, status);
+    sqlite3_bind_int64(stmt, 2, messageId);
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+QStringList Store::markThreadRead(const QString &threadKey) {
+    QStringList handles;
+    if (!m_db || threadKey.isEmpty())
+        return handles;
+
+    sqlite3_stmt *sel = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "SELECT map_handle FROM messages WHERE thread_key = ?1 AND read = 0 AND map_handle != ''",
+                           -1, &sel, nullptr) == SQLITE_OK) {
+        bindText(sel, 1, threadKey);
+        while (sqlite3_step(sel) == SQLITE_ROW)
+            handles.append(colText(sel, 0));
+        sqlite3_finalize(sel);
+    }
+
+    sqlite3_stmt *upd = nullptr;
+    if (sqlite3_prepare_v2(m_db, "UPDATE messages SET read = 1 WHERE thread_key = ?1 AND read = 0", -1, &upd, nullptr) == SQLITE_OK) {
+        bindText(upd, 1, threadKey);
+        sqlite3_step(upd);
+        sqlite3_finalize(upd);
+    }
+    refreshThreadStats(threadKey);
+    return handles;
+}
+
+bool Store::markMapHandleRead(const QString &mapHandle) {
+    if (!m_db || mapHandle.isEmpty())
+        return false;
+    QString threadKey;
+    sqlite3_stmt *sel = nullptr;
+    if (sqlite3_prepare_v2(m_db, "SELECT thread_key FROM messages WHERE map_handle = ?1 LIMIT 1", -1, &sel, nullptr) == SQLITE_OK) {
+        bindText(sel, 1, mapHandle);
+        if (sqlite3_step(sel) == SQLITE_ROW)
+            threadKey = colText(sel, 0);
+        sqlite3_finalize(sel);
+    }
+    if (threadKey.isEmpty())
+        return false;
+
+    sqlite3_stmt *upd = nullptr;
+    if (sqlite3_prepare_v2(m_db, "UPDATE messages SET read = 1 WHERE map_handle = ?1", -1, &upd, nullptr) == SQLITE_OK) {
+        bindText(upd, 1, mapHandle);
+        sqlite3_step(upd);
+        sqlite3_finalize(upd);
+    }
+    refreshThreadStats(threadKey);
+    return true;
+}
+
+bool Store::setThreadGroupRoster(const QString &threadKey, const QStringList &recipients, bool confirmed) {
+    if (!m_db || threadKey.isEmpty())
+        return false;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "UPDATE threads SET reply_addresses = ?1, group_confirmed = ?2 WHERE thread_key = ?3",
+                           -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    bindText(stmt, 1, serializeList(recipients));
+    sqlite3_bind_int(stmt, 2, confirmed ? 1 : 0);
+    bindText(stmt, 3, threadKey);
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+bool Store::toggleThreadPinned(const QString &threadKey) {
+    if (!m_db || threadKey.isEmpty())
+        return false;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, "UPDATE threads SET pinned = 1 - pinned WHERE thread_key = ?1", -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    bindText(stmt, 1, threadKey);
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+bool Store::deleteThread(const QString &threadKey) {
+    if (!m_db || threadKey.isEmpty())
+        return false;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, "DELETE FROM threads WHERE thread_key = ?1", -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    bindText(stmt, 1, threadKey);
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+void Store::refreshThreadStats(const QString &threadKey) {
+    if (!m_db || threadKey.isEmpty())
+        return;
+
+    qint64 lastMs = 0;
+    QString preview;
+    sqlite3_stmt *lastStmt = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "SELECT timestamp_ms, body, direction FROM messages "
+                           "WHERE thread_key = ?1 ORDER BY timestamp_ms DESC, id DESC LIMIT 1",
+                           -1, &lastStmt, nullptr) == SQLITE_OK) {
+        bindText(lastStmt, 1, threadKey);
+        if (sqlite3_step(lastStmt) == SQLITE_ROW) {
+            lastMs = sqlite3_column_int64(lastStmt, 0);
+            const QString body = colText(lastStmt, 1).simplified();
+            const QString dir = colText(lastStmt, 2);
+            preview = (dir == "out" ? QStringLiteral("You: ") : QString()) + body;
+        }
+        sqlite3_finalize(lastStmt);
+    }
+
+    int unread = 0;
+    sqlite3_stmt *cntStmt = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "SELECT COUNT(*) FROM messages WHERE thread_key = ?1 AND direction = 'in' AND read = 0",
+                           -1, &cntStmt, nullptr) == SQLITE_OK) {
+        bindText(cntStmt, 1, threadKey);
+        if (sqlite3_step(cntStmt) == SQLITE_ROW)
+            unread = sqlite3_column_int(cntStmt, 0);
+        sqlite3_finalize(cntStmt);
+    }
+
+    sqlite3_stmt *upd = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "UPDATE threads SET last_message_ms = CASE WHEN ?1 > 0 THEN ?1 ELSE last_message_ms END, "
+                           "last_preview = ?2, unread_count = ?3 WHERE thread_key = ?4",
+                           -1, &upd, nullptr) == SQLITE_OK) {
+        sqlite3_bind_int64(upd, 1, lastMs);
+        bindText(upd, 2, preview);
+        sqlite3_bind_int(upd, 3, unread);
+        bindText(upd, 4, threadKey);
+        sqlite3_step(upd);
+        sqlite3_finalize(upd);
+    }
+}
+
+QVector<StoredThread> Store::listThreads(const QString &filter) const {
+    QVector<StoredThread> out;
+    if (!m_db)
+        return out;
+
+    const QString f = filter.trimmed();
+    const char *sql = f.isEmpty()
+                          ? "SELECT thread_key, title, is_group, reply_addresses, group_confirmed, pinned, "
+                            "last_message_ms, last_preview, unread_count "
+                            "FROM threads ORDER BY pinned DESC, last_message_ms DESC"
+                          : "SELECT thread_key, title, is_group, reply_addresses, group_confirmed, pinned, "
+                            "last_message_ms, last_preview, unread_count "
+                            "FROM threads WHERE title LIKE ?1 OR last_preview LIKE ?1 OR reply_addresses LIKE ?1 "
+                            "ORDER BY pinned DESC, last_message_ms DESC";
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK)
+        return out;
+    if (!f.isEmpty())
+        bindText(stmt, 1, "%" + f + "%");
+
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        StoredThread t;
+        t.threadKey = colText(stmt, 0);
+        t.title = colText(stmt, 1);
+        t.isGroup = sqlite3_column_int(stmt, 2) != 0;
+        t.replyAddresses = deserializeList(colText(stmt, 3));
+        t.groupConfirmed = sqlite3_column_int(stmt, 4) != 0;
+        t.pinned = sqlite3_column_int(stmt, 5) != 0;
+        t.lastMessageMs = sqlite3_column_int64(stmt, 6);
+        t.lastPreview = colText(stmt, 7);
+        t.unreadCount = sqlite3_column_int(stmt, 8);
+        t.subtitle = t.replyAddresses.join(", ");
+        out.append(t);
+    }
+    sqlite3_finalize(stmt);
+    return out;
+}
+
+std::optional<StoredThread> Store::getThread(const QString &threadKey) const {
+    if (!m_db || threadKey.isEmpty())
+        return std::nullopt;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "SELECT thread_key, title, is_group, reply_addresses, group_confirmed, pinned, "
+                           "last_message_ms, last_preview, unread_count FROM threads WHERE thread_key = ?1",
+                           -1, &stmt, nullptr) != SQLITE_OK)
+        return std::nullopt;
+    bindText(stmt, 1, threadKey);
+    std::optional<StoredThread> res;
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+        StoredThread t;
+        t.threadKey = colText(stmt, 0);
+        t.title = colText(stmt, 1);
+        t.isGroup = sqlite3_column_int(stmt, 2) != 0;
+        t.replyAddresses = deserializeList(colText(stmt, 3));
+        t.groupConfirmed = sqlite3_column_int(stmt, 4) != 0;
+        t.pinned = sqlite3_column_int(stmt, 5) != 0;
+        t.lastMessageMs = sqlite3_column_int64(stmt, 6);
+        t.lastPreview = colText(stmt, 7);
+        t.unreadCount = sqlite3_column_int(stmt, 8);
+        t.subtitle = t.replyAddresses.join(", ");
+        res = t;
+    }
+    sqlite3_finalize(stmt);
+    return res;
+}
+
+QVector<StoredMessage> Store::listMessages(const QString &threadKey, int limit) const {
+    QVector<StoredMessage> out;
+    if (!m_db || threadKey.isEmpty())
+        return out;
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "SELECT id, dedupe_key, thread_key, direction, sender_address, sender_name, "
+                           "body, timestamp_ms, read, status, map_handle "
+                           "FROM (SELECT * FROM messages WHERE thread_key = ?1 ORDER BY timestamp_ms DESC, id DESC LIMIT ?2) "
+                           "ORDER BY timestamp_ms ASC, id ASC",
+                           -1, &stmt, nullptr) != SQLITE_OK)
+        return out;
+    bindText(stmt, 1, threadKey);
+    sqlite3_bind_int(stmt, 2, limit);
+
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        StoredMessage m;
+        m.id = sqlite3_column_int64(stmt, 0);
+        m.dedupeKey = colText(stmt, 1);
+        m.threadKey = colText(stmt, 2);
+        m.direction = colText(stmt, 3);
+        m.senderAddress = colText(stmt, 4);
+        m.senderName = colText(stmt, 5);
+        m.body = colText(stmt, 6);
+        m.timestampMs = sqlite3_column_int64(stmt, 7);
+        m.read = sqlite3_column_int(stmt, 8) != 0;
+        m.status = colText(stmt, 9);
+        m.mapHandle = colText(stmt, 10);
+        out.append(m);
+    }
+    sqlite3_finalize(stmt);
+    return out;
+}
+
+int Store::totalUnreadCount() const {
+    if (!m_db)
+        return 0;
+    sqlite3_stmt *stmt = nullptr;
+    int total = 0;
+    if (sqlite3_prepare_v2(m_db, "SELECT COALESCE(SUM(unread_count), 0) FROM threads", -1, &stmt, nullptr) == SQLITE_OK) {
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            total = sqlite3_column_int(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+    return total;
+}
+
+} // namespace blue

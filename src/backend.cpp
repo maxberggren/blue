@@ -1,0 +1,576 @@
+#include "backend.h"
+#include "blueztransport.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QLocale>
+#include <QStandardPaths>
+#include <QUuid>
+
+namespace blue {
+
+Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *parent)
+    : QObject(parent) {
+    QString resolvedDb = dbPath;
+    if (resolvedDb.isEmpty()) {
+        QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        if (dataDir.isEmpty())
+            dataDir = QDir::homePath() + "/.local/share/blue";
+        resolvedDb = dataDir + "/blue.db";
+    }
+
+    QString dbErr;
+    if (!m_store.open(resolvedDb, &dbErr))
+        setNotice(tr("Could not open local database: %1").arg(dbErr), 0);
+
+    m_notificationsEnabled = m_store.meta(QStringLiteral("notifications_enabled"), QStringLiteral("1")) != "0";
+
+    if (customTransport) {
+        m_transport = customTransport;
+        m_ownsTransport = false;
+    } else {
+        m_transport = new BluezTransport(this);
+        m_ownsTransport = true;
+    }
+
+    connect(m_transport, &Transport::statusChanged, this, [this] {
+        emit statusChanged();
+        emit activeThreadChanged();
+    });
+    connect(m_transport, &Transport::devicesChanged, this, [this] {
+        m_devicesModel.setDevices(m_transport->devices(), targetAddress());
+    });
+    connect(m_transport, &Transport::messageReceived, this, &Backend::onIncomingMessage);
+    connect(m_transport, &Transport::messageReadExternally, this, &Backend::onMessageReadExternally);
+    connect(m_transport, &Transport::ancsNotificationReceived, this, &Backend::onAncsNotification);
+    connect(m_transport, &Transport::contactsSynced, this, &Backend::onContactsSynced);
+    connect(m_transport, &Transport::sendFinished, this, &Backend::onSendFinished);
+    connect(m_transport, &Transport::notice, this, [this](const QString &msg) { setNotice(msg); });
+
+    m_noticeTimer.setSingleShot(true);
+    connect(&m_noticeTimer, &QTimer::timeout, this, &Backend::dismissNotice);
+
+    reloadThreads();
+    reloadContacts();
+    if (!m_threadsModel.threads().isEmpty())
+        selectThread(m_threadsModel.threads().first().threadKey);
+}
+
+Backend::~Backend() {
+    if (m_transport && m_ownsTransport)
+        m_transport->stop();
+}
+
+void Backend::start() {
+    if (m_demoMode || !m_transport)
+        return;
+    const QString savedAddr = m_store.meta(QStringLiteral("target_address"));
+    const QString savedName = m_store.meta(QStringLiteral("target_name"));
+    m_transport->start();
+    if (!savedAddr.isEmpty())
+        m_transport->setTargetDevice(savedAddr, savedName);
+    m_devicesModel.setDevices(m_transport->devices(), savedAddr);
+    emit statusChanged();
+}
+
+void Backend::loadDemoData() {
+    m_demoMode = true;
+    m_demoStatus = {};
+    m_demoStatus.bluetoothAvailable = true;
+    m_demoStatus.adapterPowered = true;
+    m_demoStatus.obexAvailable = true;
+    m_demoStatus.classicConnected = true;
+    m_demoStatus.mapConnected = true;
+    m_demoStatus.pbapConnected = true;
+    m_demoStatus.ancsConnected = true;
+    m_demoStatus.targetAddress = QStringLiteral("A4:83:E7:21:9C:04");
+    m_demoStatus.targetName = QStringLiteral("Alex's iPhone");
+
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    auto minsAgo = [now](int m) { return now - qint64(m) * 60 * 1000; };
+
+    QVector<ContactRecord> sampleContacts;
+    sampleContacts.append({QStringLiteral("Maja Lind"), {}, {
+        {QStringLiteral("+46 70 555 0142"), QStringLiteral("+46705550142"), QStringLiteral("phone"), QStringLiteral("iPhone")},
+        {QStringLiteral("maja@example.com"), QStringLiteral("maja@example.com"), QStringLiteral("email"), QStringLiteral("Apple ID")},
+    }});
+    sampleContacts.append({QStringLiteral("Sam Rivera"), {}, {
+        {QStringLiteral("+1 415 555 0199"), QStringLiteral("+14155550199"), QStringLiteral("phone"), QStringLiteral("Mobile")},
+    }});
+    sampleContacts.append({QStringLiteral("Nora Chen"), {}, {
+        {QStringLiteral("nora.chen@example.org"), QStringLiteral("nora.chen@example.org"), QStringLiteral("email"), QStringLiteral("iCloud")},
+    }});
+    m_store.replaceContacts(sampleContacts);
+
+    QString majaKey = m_store.resolveDirectThreadKey(QStringLiteral("+46705550142"));
+    m_store.recordIncomingMessage(majaKey, QStringLiteral("Maja Lind"), false, {QStringLiteral("+46705550142")},
+                                  QStringLiteral("+46705550142"), QStringLiteral("Maja Lind"),
+                                  QStringLiteral("Are we still on for coffee at 15:00?"), minsAgo(48), true, QStringLiteral("demo-1"));
+    m_store.recordOutgoingMessage(majaKey, QStringLiteral("Maja Lind"), false, {QStringLiteral("+46705550142")},
+                                  QStringLiteral("Yes! Heading out in ten minutes."), minsAgo(44), QStringLiteral("sent"));
+    m_store.recordIncomingMessage(majaKey, QStringLiteral("Maja Lind"), false, {QStringLiteral("maja@example.com")},
+                                  QStringLiteral("maja@example.com"), QStringLiteral("Maja Lind"),
+                                  QStringLiteral("Perfect, I grabbed a table by the window. See you soon!"), minsAgo(4), true, QStringLiteral("demo-2"));
+    m_store.toggleThreadPinned(majaKey);
+
+    QString samKey = m_store.resolveDirectThreadKey(QStringLiteral("+14155550199"));
+    m_store.recordIncomingMessage(samKey, QStringLiteral("Sam Rivera"), false, {QStringLiteral("+14155550199")},
+                                  QStringLiteral("+14155550199"), QStringLiteral("Sam Rivera"),
+                                  QStringLiteral("Pushed the release branch — tests are all green."), minsAgo(19), false, QStringLiteral("demo-3"));
+
+    QString grpKey = QStringLiteral("group:named:Weekend Climb");
+    m_store.recordIncomingMessage(grpKey, QStringLiteral("Weekend Climb"), true,
+                                  {QStringLiteral("+46705550142"), QStringLiteral("nora.chen@example.org")},
+                                  QStringLiteral("nora.chen@example.org"), QStringLiteral("Nora Chen"),
+                                  QStringLiteral("Bringing the extra chalk bag and two ropes."), minsAgo(82), true, QStringLiteral("demo-4"));
+    m_store.recordIncomingMessage(grpKey, QStringLiteral("Weekend Climb"), true,
+                                  {QStringLiteral("+46705550142"), QStringLiteral("nora.chen@example.org")},
+                                  QStringLiteral("+46705550142"), QStringLiteral("Maja Lind"),
+                                  QStringLiteral("Awesome, let's meet at the north wall at 10."), minsAgo(75), true, QStringLiteral("demo-5"));
+    m_store.setThreadGroupRoster(grpKey, {QStringLiteral("+46705550142"), QStringLiteral("nora.chen@example.org")}, true);
+
+    QVector<BluetoothDeviceInfo> demoDevices = {
+        {QStringLiteral("A4:83:E7:21:9C:04"), QStringLiteral("Alex's iPhone"), QStringLiteral("/org/bluez/hci0/dev_A4_83_E7_21_9C_04"), true, true, true, true},
+        {QStringLiteral("1C:1D:D3:85:69:84"), QStringLiteral("Magic Keyboard"), QStringLiteral("/org/bluez/hci0/dev_1C_1D_D3_85_69_84"), true, true, true, false},
+    };
+    m_devicesModel.setDevices(demoDevices, m_demoStatus.targetAddress);
+
+    reloadContacts();
+    reloadThreads();
+    selectThread(majaKey);
+    emit statusChanged();
+    emit dataChanged();
+}
+
+TransportStatus Backend::currentStatus() const {
+    if (m_demoMode)
+        return m_demoStatus;
+    return m_transport ? m_transport->status() : TransportStatus{};
+}
+
+QString Backend::statusSummary() const {
+    const TransportStatus st = currentStatus();
+    if (!st.bluetoothAvailable) return tr("Bluetooth unavailable");
+    if (!st.adapterPowered) return tr("Bluetooth off");
+    if (!st.obexAvailable) return tr("OBEX missing");
+    if (st.targetAddress.isEmpty()) return tr("No iPhone paired");
+    if (!st.classicConnected) return tr("Disconnected");
+    if (st.mapRefusedBusy) return tr("Messages busy on another computer");
+    if (!st.mapConnected) return tr("Connecting to Messages…");
+    if (st.ancsConnected) return tr("Connected · %1").arg(st.targetName.isEmpty() ? st.targetAddress : st.targetName);
+    return tr("Connected (MAP) · %1").arg(st.targetName.isEmpty() ? st.targetAddress : st.targetName);
+}
+
+QString Backend::activeThreadTitle() const {
+    return m_activeThread ? m_activeThread->title : QString();
+}
+
+QString Backend::activeThreadSubtitle() const {
+    if (!m_activeThread)
+        return {};
+    if (m_activeThread->isGroup) {
+        if (!m_activeThread->groupConfirmed)
+            return tr("Group chat · Confirm recipients before replying");
+        return tr("Group · %1").arg(m_activeThread->replyAddresses.join(", "));
+    }
+    return m_activeThread->replyAddresses.isEmpty()
+               ? QString()
+               : tr("Reply to %1").arg(m_activeThread->replyAddresses.first());
+}
+
+bool Backend::activeThreadIsGroup() const {
+    return m_activeThread && m_activeThread->isGroup;
+}
+
+bool Backend::activeThreadGroupConfirmed() const {
+    return m_activeThread && m_activeThread->groupConfirmed;
+}
+
+bool Backend::activeThreadPinned() const {
+    return m_activeThread && m_activeThread->pinned;
+}
+
+QString Backend::activeThreadReplyCsv() const {
+    return m_activeThread ? m_activeThread->replyAddresses.join(", ") : QString();
+}
+
+bool Backend::canSendInActiveThread() const {
+    if (!m_activeThread || m_activeThread->replyAddresses.isEmpty())
+        return false;
+    if (m_activeThread->isGroup && !m_activeThread->groupConfirmed)
+        return false;
+    return readyToSend();
+}
+
+void Backend::setSearchQuery(const QString &q) {
+    if (m_searchQuery == q)
+        return;
+    m_searchQuery = q;
+    emit searchQueryChanged();
+    reloadThreads();
+}
+
+void Backend::setContactSearchQuery(const QString &q) {
+    if (m_contactSearchQuery == q)
+        return;
+    m_contactSearchQuery = q;
+    emit contactSearchQueryChanged();
+    reloadContacts();
+}
+
+void Backend::setNotificationsEnabled(bool enabled) {
+    if (m_notificationsEnabled == enabled)
+        return;
+    m_notificationsEnabled = enabled;
+    m_store.setMeta(QStringLiteral("notifications_enabled"), enabled ? QStringLiteral("1") : QStringLiteral("0"));
+    emit settingsChanged();
+}
+
+void Backend::reloadThreads() {
+    m_threadsModel.setThreads(m_store.listThreads(m_searchQuery));
+    if (!m_activeThreadKey.isEmpty())
+        m_activeThread = m_store.getThread(m_activeThreadKey);
+    emit dataChanged();
+    emit activeThreadChanged();
+}
+
+void Backend::reloadActiveMessages() {
+    if (m_activeThreadKey.isEmpty()) {
+        m_messagesModel.setMessages({}, false);
+        return;
+    }
+    m_activeThread = m_store.getThread(m_activeThreadKey);
+    const bool isGrp = m_activeThread && m_activeThread->isGroup;
+    m_messagesModel.setMessages(m_store.listMessages(m_activeThreadKey), isGrp);
+    emit activeThreadChanged();
+}
+
+void Backend::reloadContacts() {
+    m_contactsModel.setContacts(m_store.listContacts(m_contactSearchQuery));
+    emit dataChanged();
+}
+
+void Backend::selectThread(const QString &threadKey) {
+    if (threadKey == m_activeThreadKey && m_activeThread.has_value())
+        return;
+    m_activeThreadKey = threadKey;
+    m_activeThread = m_store.getThread(threadKey);
+    reloadActiveMessages();
+    if (m_windowFocused && m_activeThread && m_activeThread->unreadCount > 0)
+        markActiveRead();
+}
+
+void Backend::selectNextThread() {
+    const auto &list = m_threadsModel.threads();
+    if (list.isEmpty())
+        return;
+    const int idx = m_threadsModel.indexOfKey(m_activeThreadKey);
+    const int next = (idx < 0 || idx + 1 >= list.size()) ? 0 : idx + 1;
+    selectThread(list[next].threadKey);
+}
+
+void Backend::selectPrevThread() {
+    const auto &list = m_threadsModel.threads();
+    if (list.isEmpty())
+        return;
+    const int idx = m_threadsModel.indexOfKey(m_activeThreadKey);
+    const int prev = (idx <= 0) ? list.size() - 1 : idx - 1;
+    selectThread(list[prev].threadKey);
+}
+
+void Backend::markActiveRead() {
+    if (m_activeThreadKey.isEmpty())
+        return;
+    const QStringList handles = m_store.markThreadRead(m_activeThreadKey);
+    if (!m_demoMode && m_transport) {
+        for (const QString &h : handles)
+            m_transport->markMessageRead(h);
+    }
+    reloadThreads();
+    reloadActiveMessages();
+}
+
+void Backend::togglePinActive() {
+    if (m_activeThreadKey.isEmpty())
+        return;
+    m_store.toggleThreadPinned(m_activeThreadKey);
+    reloadThreads();
+}
+
+void Backend::deleteActiveThread() {
+    if (m_activeThreadKey.isEmpty())
+        return;
+    m_store.deleteThread(m_activeThreadKey);
+    m_activeThreadKey.clear();
+    m_activeThread.reset();
+    reloadThreads();
+    if (!m_threadsModel.threads().isEmpty())
+        selectThread(m_threadsModel.threads().first().threadKey);
+    else
+        reloadActiveMessages();
+}
+
+QString Backend::startConversation(const QString &address, const QString &displayName) {
+    if (!isValidRecipient(address)) {
+        setNotice(tr("Enter a valid phone number or Apple ID email."));
+        return {};
+    }
+    QString key;
+    if (!m_store.ensureDirectThread(address, displayName, &key)) {
+        setNotice(tr("Could not create conversation."));
+        return {};
+    }
+    reloadThreads();
+    selectThread(key);
+    return key;
+}
+
+bool Backend::confirmGroupRoster(const QString &recipientsCsv) {
+    if (!m_activeThread || !m_activeThread->isGroup)
+        return false;
+    QStringList parsed;
+    for (const QString &part : recipientsCsv.split(',', Qt::SkipEmptyParts)) {
+        const QString clean = part.trimmed();
+        if (!isValidRecipient(clean)) {
+            setNotice(tr("Invalid group recipient: %1").arg(clean));
+            return false;
+        }
+        const QString norm = normalizeAddress(clean);
+        if (!parsed.contains(norm))
+            parsed.append(norm);
+    }
+    if (parsed.size() < 2) {
+        setNotice(tr("A group chat needs at least two recipients."));
+        return false;
+    }
+    m_store.setThreadGroupRoster(m_activeThreadKey, parsed, true);
+    reloadThreads();
+    reloadActiveMessages();
+    setNotice(tr("Group reply roster confirmed (%1 recipients).").arg(parsed.size()));
+    return true;
+}
+
+bool Backend::sendText(const QString &body) {
+    const QString text = body.trimmed();
+    if (text.isEmpty())
+        return false;
+    if (!m_activeThread) {
+        setNotice(tr("Select or start a conversation first."));
+        return false;
+    }
+    if (m_activeThread->isGroup && !m_activeThread->groupConfirmed) {
+        setNotice(tr("Confirm the group recipients before sending a reply."));
+        return false;
+    }
+    if (m_activeThread->replyAddresses.isEmpty()) {
+        setNotice(tr("This conversation has no reply address."));
+        return false;
+    }
+    if (!readyToSend()) {
+        setNotice(diagnostic().isEmpty() ? tr("iPhone Messages (MAP) is not connected.") : diagnostic());
+        return false;
+    }
+
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const QString initialStatus = m_demoMode ? QStringLiteral("sent") : QStringLiteral("sending");
+    const qint64 msgId = m_store.recordOutgoingMessage(
+        m_activeThread->threadKey, m_activeThread->title, m_activeThread->isGroup,
+        m_activeThread->replyAddresses, text, now, initialStatus);
+    if (msgId <= 0)
+        return false;
+
+    reloadThreads();
+    reloadActiveMessages();
+
+    if (!m_demoMode && m_transport) {
+        const QString reqId = QUuid::createUuid().toString(QUuid::Id128);
+        m_pendingSends.insert(reqId, msgId);
+        m_transport->sendMessage(reqId, m_activeThread->replyAddresses, text);
+    }
+    return true;
+}
+
+void Backend::chooseDevice(const QString &address, const QString &name) {
+    const QString cleanAddr = address.trimmed().toUpper();
+    if (cleanAddr.isEmpty())
+        return;
+    m_demoMode = false;
+    m_store.setMeta(QStringLiteral("target_address"), cleanAddr);
+    m_store.setMeta(QStringLiteral("target_name"), name.trimmed());
+    if (m_transport) {
+        m_transport->connectDevice(cleanAddr);
+        m_transport->setTargetDevice(cleanAddr, name.trimmed());
+        m_devicesModel.setDevices(m_transport->devices(), cleanAddr);
+    }
+    emit statusChanged();
+}
+
+void Backend::forgetDevice() {
+    m_store.setMeta(QStringLiteral("target_address"), {});
+    m_store.setMeta(QStringLiteral("target_name"), {});
+    if (m_transport) {
+        m_transport->clearTargetDevice();
+        m_devicesModel.setDevices(m_transport->devices(), {});
+    }
+    emit statusChanged();
+}
+
+void Backend::refreshDevices() {
+    if (m_transport)
+        m_transport->refreshDevices();
+}
+
+void Backend::toggleScanning() {
+    if (m_transport)
+        m_transport->setScanning(!scanning());
+}
+
+void Backend::syncContacts() {
+    if (m_transport && !m_demoMode)
+        m_transport->syncContacts();
+}
+
+void Backend::syncInbox() {
+    if (m_transport && !m_demoMode)
+        m_transport->syncInbox();
+}
+
+void Backend::setWindowFocused(bool focused) {
+    m_windowFocused = focused;
+    if (focused && m_activeThread && m_activeThread->unreadCount > 0)
+        markActiveRead();
+}
+
+void Backend::setNotice(const QString &text, int clearAfterMs) {
+    m_noticeText = text;
+    emit noticeChanged();
+    if (clearAfterMs > 0)
+        m_noticeTimer.start(clearAfterMs);
+    else
+        m_noticeTimer.stop();
+}
+
+void Backend::dismissNotice() {
+    if (m_noticeText.isEmpty())
+        return;
+    m_noticeTimer.stop();
+    m_noticeText.clear();
+    emit noticeChanged();
+}
+
+void Backend::onAncsNotification(const AncsNotification &notif) {
+    m_correlator.recordNotification(notif);
+}
+
+void Backend::onIncomingMessage(const IncomingMessage &msg) {
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    QString senderAddr = normalizeAddress(msg.senderAddress);
+    QString senderName = msg.senderName;
+    if (const auto contact = m_store.findUniqueContactForAddress(senderAddr))
+        senderName = contact->displayName;
+
+    QString threadKey;
+    QString threadTitle;
+    bool isGroup = false;
+    QStringList replyAddresses;
+
+    const GroupMatch grp = msg.fromBackfill ? GroupMatch{} : m_correlator.matchIncoming(msg.body, nowMs);
+    if (grp.matched) {
+        isGroup = true;
+        threadKey = grp.groupKey;
+        threadTitle = grp.displayTitle;
+        if (!senderAddr.isEmpty())
+            replyAddresses.append(senderAddr);
+        // Resolve unambiguous participant names for unnamed groups into the draft roster.
+        for (const QString &name : grp.participantNames) {
+            const QString resolved = m_store.resolveSingleAddressForName(name);
+            if (!resolved.isEmpty() && !replyAddresses.contains(resolved))
+                replyAddresses.append(resolved);
+        }
+    } else {
+        threadKey = m_store.resolveDirectThreadKey(senderAddr, &threadTitle);
+        if (!senderName.isEmpty() && threadTitle == senderAddr)
+            threadTitle = senderName;
+        if (!senderAddr.isEmpty())
+            replyAddresses.append(senderAddr);
+    }
+
+    const bool autoRead = msg.read || (m_windowFocused && threadKey == m_activeThreadKey && !msg.fromBackfill);
+    bool inserted = false;
+    m_store.recordIncomingMessage(threadKey, threadTitle, isGroup, replyAddresses,
+                                  senderAddr, senderName, msg.body, msg.timestampMs,
+                                  autoRead, msg.mapHandle, &inserted);
+    if (!inserted)
+        return;
+
+    reloadThreads();
+    if (m_activeThreadKey.isEmpty())
+        selectThread(threadKey);
+    else if (threadKey == m_activeThreadKey)
+        reloadActiveMessages();
+
+    if (autoRead && !msg.read && !msg.mapHandle.isEmpty() && m_transport && !m_demoMode) {
+        // Delay MAP read acknowledgement slightly so ANCS metadata settles first.
+        const QString handle = msg.mapHandle;
+        QTimer::singleShot(1500, this, [this, handle] {
+            if (m_transport)
+                m_transport->markMessageRead(handle);
+        });
+    }
+
+    if (!msg.fromBackfill && m_notificationsEnabled && (!m_windowFocused || threadKey != m_activeThreadKey)) {
+        if (m_transport)
+            m_transport->showDesktopNotification(threadTitle, msg.body, threadKey);
+    }
+}
+
+void Backend::onMessageReadExternally(const QString &mapHandle) {
+    if (m_store.markMapHandleRead(mapHandle)) {
+        reloadThreads();
+        reloadActiveMessages();
+    }
+}
+
+void Backend::onContactsSynced(const QVector<ContactRecord> &contacts) {
+    m_store.replaceContacts(contacts);
+    reloadContacts();
+    reloadThreads();
+    setNotice(tr("Synced %n contacts from iPhone", "", contacts.size()));
+}
+
+void Backend::onSendFinished(const QString &requestId, const QString &outcome, const QString &error) {
+    const qint64 msgId = m_pendingSends.take(requestId);
+    if (msgId > 0) {
+        m_store.updateMessageStatus(msgId, outcome);
+        reloadActiveMessages();
+    }
+    if (outcome == "uncertain")
+        setNotice(error.isEmpty() ? tr("Delivery uncertain — check Messages on your iPhone before retrying.") : error, 10000);
+    else if (outcome == "failed")
+        setNotice(error.isEmpty() ? tr("Message failed to send.") : error, 8000);
+}
+
+QString Backend::formatTimestamp(qint64 epochMs) const {
+    if (epochMs <= 0)
+        return {};
+    const QDateTime dt = QDateTime::fromMSecsSinceEpoch(epochMs);
+    const QLocale loc;
+    if (dt.date() == QDate::currentDate())
+        return loc.toString(dt.time(), QLocale::ShortFormat);
+    return loc.toString(dt, QLocale::ShortFormat);
+}
+
+QString Backend::formatThreadTime(qint64 epochMs) const {
+    if (epochMs <= 0)
+        return {};
+    const QDateTime dt = QDateTime::fromMSecsSinceEpoch(epochMs);
+    const QLocale loc;
+    const QDate today = QDate::currentDate();
+    if (dt.date() == today)
+        return loc.toString(dt.time(), QLocale::ShortFormat);
+    if (dt.date().daysTo(today) < 7)
+        return loc.dayName(dt.date().dayOfWeek(), QLocale::ShortFormat);
+    return loc.toString(dt.date(), QLocale::ShortFormat);
+}
+
+} // namespace blue

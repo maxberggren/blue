@@ -71,6 +71,7 @@ public:
     void respondToPairing(bool accept) override;
     void syncContacts() override;
     void syncInbox() override;
+    void nudgeReconnect() override;
     void sendMessage(const QString &requestId, const QStringList &recipients, const QString &body) override;
     void markMessageRead(const QString &mapHandle) override;
     void showDesktopNotification(const QString &title, const QString &body, const QString &threadKey) override;
@@ -184,6 +185,7 @@ private:
     bool m_classicDialInFlight = false;
     int m_classicBackoffMs = 5000;
     qint64 m_nextClassicDialMs = 0;
+    qint64 m_lastFocusNudgeMs = 0;
     bool m_ancsAdvRegistered = false;
     bool m_ancsAdvRegistering = false;
     QString m_ancsAdvPath;

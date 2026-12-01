@@ -48,6 +48,7 @@ public:
     void respondToPairing(bool) override {}
     void syncContacts() override {}
     void syncInbox() override {}
+    void nudgeReconnect() override {}
     void sendMessage(const QString &requestId, const QStringList &recipients, const QString &body) override {
         lastRecipients = recipients;
         lastBody = body;

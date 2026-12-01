@@ -562,9 +562,12 @@ void Backend::syncInbox() {
 }
 
 void Backend::setWindowFocused(bool focused) {
+    const bool becameFocused = focused && !m_windowFocused;
     m_windowFocused = focused;
     if (focused && m_activeThread && m_activeThread->unreadCount > 0)
         markActiveRead();
+    if (becameFocused && !m_demoMode && m_transport)
+        m_transport->nudgeReconnect();
 }
 
 void Backend::setNotice(const QString &text, int clearAfterMs) {

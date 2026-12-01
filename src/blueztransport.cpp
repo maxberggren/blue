@@ -779,6 +779,25 @@ void BluezTransport::syncInbox() {
     startInboxBackfill();
 }
 
+void BluezTransport::nudgeReconnect() {
+    if (!m_started || m_status.targetAddress.isEmpty())
+        return;
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (nowMs - m_lastFocusNudgeMs < 3000)
+        return;
+    m_lastFocusNudgeMs = nowMs;
+
+    if (!m_status.obexAvailable)
+        checkObexAvailability();
+    if (!m_status.classicConnected) {
+        m_classicBackoffMs = 5000;
+        m_nextClassicDialMs = 0;
+        attemptClassicReconnect();
+    } else if (!m_status.mapConnected || !m_status.pbapConnected || !m_status.ancsConnected) {
+        ensureProfiles();
+    }
+}
+
 void BluezTransport::startInboxBackfill() {
     if (m_mapSessionPath.isEmpty() || m_backfillInFlight)
         return;

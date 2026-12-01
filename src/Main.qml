@@ -1031,6 +1031,7 @@ ApplicationWindow {
                                     Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
                                     ScrollView {
+                                        id: composerScroll
                                         anchors.fill: parent
                                         anchors.leftMargin: 12
                                         anchors.rightMargin: 12
@@ -1038,13 +1039,13 @@ ApplicationWindow {
                                         anchors.bottomMargin: 6
                                         clip: true
 
-                                        TextArea {
+                                        TextEdit {
                                             id: composer
-                                            width: parent.width
-                                            background: null
-                                            padding: 4
+                                            width: composerScroll.availableWidth
+                                            height: Math.max(composerScroll.availableHeight, contentHeight)
                                             verticalAlignment: TextEdit.AlignVCenter
-                                            wrapMode: TextArea.Wrap
+                                            wrapMode: TextEdit.Wrap
+                                            selectByMouse: true
                                             color: theme.textPrimary
                                             selectionColor: theme.accent
                                             selectedTextColor: theme.accentForeground
@@ -1054,8 +1055,6 @@ ApplicationWindow {
                                             Label {
                                                 anchors.left: parent.left
                                                 anchors.right: parent.right
-                                                anchors.leftMargin: 4
-                                                anchors.rightMargin: 4
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 visible: composer.text.length === 0
                                                 elide: Text.ElideRight
@@ -1064,7 +1063,7 @@ ApplicationWindow {
                                                       : qsTr("Connect your iPhone to reply…")
                                                 color: theme.textMuted
                                                 font.family: theme.fontFamily
-                                                font.pixelSize: 13
+                                                font.pixelSize: 14
                                             }
 
                                             Keys.onPressed: function(event) {

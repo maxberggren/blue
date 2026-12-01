@@ -31,7 +31,7 @@ Item {
         fillMode: Image.PreserveAspectFit
         smooth: true
         asynchronous: true
-        cache: false
+        cache: true
     }
 
     // Crisp white initials with soft shadow on generated frozen-smoke avatars

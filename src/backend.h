@@ -199,6 +199,7 @@ private:
     AvatarManager m_avatars;
     PortalFilePicker m_filePicker;
     int m_avatarVersion = 1;
+    QHash<QString, int> m_avatarVersions;
     Transport *m_transport = nullptr;
     bool m_ownsTransport = false;
     bool m_demoMode = false;

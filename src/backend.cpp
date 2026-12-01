@@ -615,9 +615,10 @@ void Backend::dismissNotice() {
 QString Backend::avatarUrl(const QString &key) const {
     if (key.isEmpty())
         return {};
+    const int ver = m_avatarVersions.value(key, 1);
     return QStringLiteral("image://avatar/%1?v=%2")
         .arg(QString::fromLatin1(QUrl::toPercentEncoding(key)))
-        .arg(m_avatarVersion);
+        .arg(ver);
 }
 
 bool Backend::hasCustomAvatar(const QString &key) const {
@@ -638,6 +639,7 @@ bool Backend::saveCroppedAvatar(const QString &threadKey,
                                 double normH) {
     QString err;
     if (m_avatars.setCustomAvatar(threadKey, sourcePath, &err, QRectF(normX, normY, normW, normH))) {
+        m_avatarVersions[threadKey] = m_avatarVersions.value(threadKey, 1) + 1;
         ++m_avatarVersion;
         emit avatarsChanged();
         setNotice(tr("Updated profile picture"), 2500);
@@ -651,6 +653,7 @@ void Backend::resetAvatarForThread(const QString &threadKey) {
     if (threadKey.isEmpty())
         return;
     if (m_avatars.clearCustomAvatar(threadKey)) {
+        m_avatarVersions[threadKey] = m_avatarVersions.value(threadKey, 1) + 1;
         ++m_avatarVersion;
         emit avatarsChanged();
         setNotice(tr("Reset to generated avatar"), 2200);

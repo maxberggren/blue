@@ -1,4 +1,5 @@
 #include "avatar.h"
+#include "protocol.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -120,6 +121,17 @@ QImage applyCircularMask(const QImage &src) {
     return out;
 }
 
+QString canonicalAvatarKey(const QString &raw) {
+    const QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty())
+        return {};
+    if (trimmed.startsWith(QStringLiteral("group:")) || trimmed.startsWith(QStringLiteral("contact:")))
+        return trimmed;
+    const QString inner = trimmed.startsWith(QStringLiteral("addr:")) ? trimmed.mid(5) : trimmed;
+    const QString norm = normalizeAddress(inner);
+    return norm.isEmpty() ? trimmed : (QStringLiteral("addr:") + norm);
+}
+
 } // namespace
 
 AvatarManager::AvatarManager(const QString &dataDir) {
@@ -142,7 +154,8 @@ AvatarManager::AvatarManager(const QString &dataDir) {
 }
 
 QString AvatarManager::keyHash(const QString &key) {
-    return QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha256).toHex().left(24));
+    const QString canonical = canonicalAvatarKey(key);
+    return QString::fromLatin1(QCryptographicHash::hash(canonical.toUtf8(), QCryptographicHash::Sha256).toHex().left(24));
 }
 
 QString AvatarManager::customPathFor(const QString &key) const {
@@ -220,7 +233,8 @@ bool AvatarManager::clearCustomAvatar(const QString &key) {
 
 QImage AvatarManager::generateFrozenSmoke(const QString &seedKey, int sizePx, bool circularMask) {
     const int s = std::clamp(sizePx, 32, 256);
-    SeededRng rng(seedKey.isEmpty() ? QStringLiteral("blue-default") : seedKey);
+    const QString canonical = canonicalAvatarKey(seedKey);
+    SeededRng rng(canonical.isEmpty() ? QStringLiteral("blue-default") : canonical);
 
     // Soffa-inspired 4-color per-person palette: rich, moody, non-neon hues +
     // one distant accent streak.

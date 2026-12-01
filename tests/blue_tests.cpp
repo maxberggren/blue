@@ -354,7 +354,7 @@ private slots:
         blue::AvatarManager mgr(dir.path());
 
         const QImage a1 = blue::AvatarManager::generateFrozenSmoke("addr:+46705550142", 72);
-        const QImage a2 = blue::AvatarManager::generateFrozenSmoke("addr:+46705550142", 72);
+        const QImage a2 = blue::AvatarManager::generateFrozenSmoke("+46 70-555 01 42", 72);
         const QImage b1 = blue::AvatarManager::generateFrozenSmoke("addr:+14155550199", 72);
         QCOMPARE(a1.size(), QSize(72, 72));
         QCOMPARE(a1, a2);

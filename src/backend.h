@@ -27,6 +27,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool mapConnected READ mapConnected NOTIFY statusChanged)
     Q_PROPERTY(bool mapRefusedBusy READ mapRefusedBusy NOTIFY statusChanged)
     Q_PROPERTY(bool pbapConnected READ pbapConnected NOTIFY statusChanged)
+    Q_PROPERTY(bool syncingContacts READ syncingContacts NOTIFY statusChanged)
+    Q_PROPERTY(QString contactsSyncStatus READ contactsSyncStatus NOTIFY contactsSyncStatusChanged)
     Q_PROPERTY(bool ancsConnected READ ancsConnected NOTIFY statusChanged)
     Q_PROPERTY(bool scanning READ scanning NOTIFY statusChanged)
     Q_PROPERTY(QString targetAddress READ targetAddress NOTIFY statusChanged)
@@ -79,6 +81,8 @@ public:
     bool mapConnected() const { return currentStatus().mapConnected; }
     bool mapRefusedBusy() const { return currentStatus().mapRefusedBusy; }
     bool pbapConnected() const { return currentStatus().pbapConnected; }
+    bool syncingContacts() const { return currentStatus().syncingContacts; }
+    QString contactsSyncStatus() const { return m_contactsSyncStatus; }
     bool ancsConnected() const { return currentStatus().ancsConnected; }
     bool scanning() const { return currentStatus().scanning; }
     QString targetAddress() const { return currentStatus().targetAddress; }
@@ -157,6 +161,7 @@ signals:
     void dataChanged();
     void settingsChanged();
     void noticeChanged();
+    void contactsSyncStatusChanged();
     void pairingPromptChanged();
 
 private:
@@ -193,6 +198,7 @@ private:
     bool m_notificationsEnabled = true;
     bool m_windowFocused = true;
     QString m_noticeText;
+    QString m_contactsSyncStatus;
     QString m_pairingDeviceName;
     QString m_pairingPasskey;
     QTimer m_noticeTimer;

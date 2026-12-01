@@ -52,7 +52,14 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
         m_pairingPasskey = passkey;
         emit pairingPromptChanged();
     });
-    connect(m_transport, &Transport::notice, this, [this](const QString &msg) { setNotice(msg); });
+    connect(m_transport, &Transport::notice, this, [this](const QString &msg) {
+        if (msg.startsWith(tr("Contact sync failed:"), Qt::CaseInsensitive) ||
+            msg.contains("PBAP", Qt::CaseInsensitive)) {
+            m_contactsSyncStatus = msg;
+            emit contactsSyncStatusChanged();
+        }
+        setNotice(msg);
+    });
 
     m_noticeTimer.setSingleShot(true);
     connect(&m_noticeTimer, &QTimer::timeout, this, &Backend::dismissNotice);
@@ -552,8 +559,11 @@ void Backend::toggleScanning() {
 }
 
 void Backend::syncContacts() {
-    if (m_transport && !m_demoMode)
+    if (m_transport && !m_demoMode) {
+        m_contactsSyncStatus = tr("Syncing contacts from iPhone…");
+        emit contactsSyncStatusChanged();
         m_transport->syncContacts();
+    }
 }
 
 void Backend::syncInbox() {
@@ -664,7 +674,9 @@ void Backend::onContactsSynced(const QVector<ContactRecord> &contacts) {
     m_store.replaceContacts(contacts);
     reloadContacts();
     reloadThreads();
-    setNotice(tr("Synced %n contacts from iPhone", "", contacts.size()));
+    m_contactsSyncStatus = tr("Synced %n contacts from iPhone", "", contacts.size());
+    emit contactsSyncStatusChanged();
+    setNotice(m_contactsSyncStatus);
 }
 
 void Backend::onSendFinished(const QString &requestId, const QString &outcome, const QString &error) {

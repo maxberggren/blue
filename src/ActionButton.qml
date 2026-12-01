@@ -9,6 +9,7 @@ Item {
     property bool primary: false
     property bool subtle: false
     property bool danger: false
+    property bool spinning: false
     property int buttonHeight: 34
 
     signal clicked()
@@ -68,6 +69,14 @@ Item {
                 source: root.iconName.length > 0
                         ? "image://icon/" + root.iconName + "/" + theme.hex(root.fgColor)
                         : ""
+
+                RotationAnimator on rotation {
+                    running: root.spinning
+                    from: 0
+                    to: 360
+                    duration: 900
+                    loops: Animation.Infinite
+                }
             }
 
             Label {

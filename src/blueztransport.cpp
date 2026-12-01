@@ -777,6 +777,7 @@ void BluezTransport::closePbapSession() {
     m_pbapConnecting = false;
     m_pbapSessionPath.clear();
     m_pbapPullInFlight = false;
+    m_status.syncingContacts = false;
     m_pbapTransferPath.clear();
     m_pbapGraceTimer.stop();
     if (!m_pbapTempFile.isEmpty()) {
@@ -1101,6 +1102,8 @@ void BluezTransport::startPbapSelect() {
     if (m_pbapSessionPath.isEmpty() || m_pbapPullInFlight)
         return;
     m_pbapPullInFlight = true;
+    m_status.syncingContacts = true;
+    emit statusChanged();
     QDBusConnection bus = QDBusConnection(m_pbapBusName);
     QDBusMessage msg = QDBusMessage::createMethodCall(kObexService, m_pbapSessionPath, kObexPbapIface, "Select");
     msg << QStringLiteral("int") << QStringLiteral("pb");
@@ -1160,6 +1163,8 @@ void BluezTransport::finishPbapPull(bool ok, const QString &error) {
     m_pbapTempFile.clear();
     m_pbapTransferPath.clear();
     m_pbapPullInFlight = false;
+    m_status.syncingContacts = false;
+    emit statusChanged();
 
     if (!ok) {
         if (!file.isEmpty())

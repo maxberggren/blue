@@ -702,11 +702,13 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 text: {
                                     const _lang = translator.language
-                                    return qsTr("%n contacts", "", backend.contactCount)
+                                    return backend.syncingContacts
+                                           ? qsTr("Syncing contacts…")
+                                           : qsTr("%n contacts", "", backend.contactCount)
                                 }
                                 font.pixelSize: 11
                                 font.features: ({ "tnum": 1 })
-                                color: theme.textMuted
+                                color: backend.syncingContacts ? theme.accent : theme.textMuted
                             }
 
                             IconButton {

@@ -341,6 +341,16 @@ Item {
                 }
             }
 
+            // Contact sync status line (shown inside Setup sheet during/after sync)
+            Label {
+                Layout.fillWidth: true
+                visible: backend.syncingContacts || backend.contactsSyncStatus.length > 0
+                text: backend.syncingContacts ? qsTr("Syncing contacts from iPhone…") : backend.contactsSyncStatus
+                elide: Text.ElideRight
+                font.pixelSize: 11
+                color: backend.syncingContacts ? theme.accent : theme.textSecondary
+            }
+
             // Bottom bar
             RowLayout {
                 Layout.fillWidth: true
@@ -356,9 +366,10 @@ Item {
                 Item { Layout.fillWidth: true }
 
                 ActionButton {
-                    text: qsTr("Sync contacts")
+                    text: backend.syncingContacts ? qsTr("Syncing…") : qsTr("Sync contacts")
                     iconName: "refresh"
-                    enabled: backend.pbapConnected
+                    spinning: backend.syncingContacts
+                    enabled: backend.pbapConnected && !backend.syncingContacts
                     onClicked: backend.syncContacts()
                 }
 

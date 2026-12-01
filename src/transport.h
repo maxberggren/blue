@@ -38,6 +38,7 @@ struct TransportStatus {
     bool mapConnected = false;
     bool mapRefusedBusy = false; // Connection refused (111): another computer holds MAP
     bool pbapConnected = false;
+    bool syncingContacts = false;
     bool ancsConnected = false;
     bool scanning = false;
     QString targetAddress;

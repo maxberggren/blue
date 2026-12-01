@@ -238,6 +238,12 @@ void BluezTransport::updateDiagnostic() {
         return;
     }
     if (!m_status.classicConnected) {
+        const QString targetPath = devicePathForAddress(m_status.targetAddress);
+        if (!targetPath.isEmpty() && !m_deviceByPath.value(targetPath).paired) {
+            m_status.diagnostic = tr("%1 is not paired (Bluetooth bond missing). Open Setup (S) and click Connect to pair permanently.")
+                                      .arg(m_status.targetName.isEmpty() ? m_status.targetAddress : m_status.targetName);
+            return;
+        }
         m_status.diagnostic = tr("Waiting for %1 over Bluetooth. Ensure Bluetooth is on and the phone is in range.")
                                   .arg(m_status.targetName.isEmpty() ? m_status.targetAddress : m_status.targetName);
         return;
@@ -529,32 +535,54 @@ void BluezTransport::connectDevice(const QString &address) {
         return;
     }
 
-    // Ensure the adapter is pairable and our DisplayYesNo agent is registered so
-    // iOS can initiate cross-transport pairing over Connect-first.
+    auto sys = QDBusConnection::systemBus();
+    // Register our DisplayYesNo agent and enable Pairable synchronously BEFORE
+    // pairing/connecting so BlueZ persists a real bond (Bonded: yes) to disk.
     registerPairingAgent();
     if (!m_adapterPath.isEmpty()) {
         QDBusMessage pairable = QDBusMessage::createMethodCall(kBluezService, m_adapterPath, kPropertiesIface, "Set");
         pairable << QStringLiteral("org.bluez.Adapter1") << QStringLiteral("Pairable")
                  << QVariant::fromValue(QDBusVariant(true));
-        QDBusConnection::systemBus().asyncCall(pairable);
+        sys.call(pairable);
     }
 
     QDBusMessage trust = QDBusMessage::createMethodCall(kBluezService, path, kPropertiesIface, "Set");
     trust << QStringLiteral("org.bluez.Device1") << QStringLiteral("Trusted") << QVariant::fromValue(QDBusVariant(true));
-    QDBusConnection::systemBus().asyncCall(trust);
+    sys.call(trust);
 
-    QDBusMessage call = QDBusMessage::createMethodCall(kBluezService, path, "org.bluez.Device1", "Connect");
-    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(call), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, address] {
-        watcher->deleteLater();
-        QDBusPendingReply<> reply = *watcher;
-        if (reply.isError()) {
-            emit notice(tr("Bluetooth connect to %1: %2").arg(address, reply.error().message()));
-        } else {
-            emit notice(tr("Connected to %1.").arg(address));
+    auto dialConnect = [this, path, address]() {
+        QDBusMessage call = QDBusMessage::createMethodCall(kBluezService, path, "org.bluez.Device1", "Connect");
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(call, 20000), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, address] {
+            watcher->deleteLater();
+            QDBusPendingReply<> reply = *watcher;
+            if (reply.isError()) {
+                emit notice(tr("Bluetooth connect to %1: %2").arg(address, reply.error().message()));
+            } else {
+                emit notice(tr("Connected to %1.").arg(address));
+                refreshDevices();
+            }
+        });
+    };
+
+    const bool alreadyPaired = m_deviceByPath.value(path).paired;
+    if (!alreadyPaired) {
+        QDBusMessage pair = QDBusMessage::createMethodCall(kBluezService, path, "org.bluez.Device1", "Pair");
+        auto *watcher = new QDBusPendingCallWatcher(sys.asyncCall(pair, 35000), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, address, dialConnect] {
+            watcher->deleteLater();
+            QDBusPendingReply<> reply = *watcher;
+            if (reply.isError() && !reply.error().name().contains("AlreadyExists", Qt::CaseInsensitive)) {
+                emit notice(tr("Bluetooth pairing with %1 failed: %2").arg(address, reply.error().message()));
+                return;
+            }
             refreshDevices();
-        }
-    });
+            dialConnect();
+        });
+        return;
+    }
+
+    dialConnect();
 }
 
 void BluezTransport::onReconnectTick() {

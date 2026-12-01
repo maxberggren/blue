@@ -723,12 +723,17 @@ void Backend::onMessageReadExternally(const QString &mapHandle) {
 }
 
 void Backend::onContactsSynced(const QVector<ContactRecord> &contacts) {
-    m_store.replaceContacts(contacts);
-    reloadContacts();
-    reloadThreads();
-    m_contactsSyncStatus = tr("Synced %n contacts from iPhone", "", contacts.size());
+    if (!contacts.isEmpty()) {
+        m_store.replaceContacts(contacts);
+        reloadContacts();
+        reloadThreads();
+        m_contactsSyncStatus = tr("Synced %n contacts from iPhone", "", contacts.size());
+    } else if (m_store.contactCount() == 0) {
+        m_contactsSyncStatus = tr("No contacts returned — check Sync Contacts on your iPhone.");
+    } else {
+        m_contactsSyncStatus = tr("%n contacts synced", "", m_store.contactCount());
+    }
     emit contactsSyncStatusChanged();
-    setNotice(m_contactsSyncStatus);
 }
 
 void Backend::onSendFinished(const QString &requestId, const QString &outcome, const QString &error) {

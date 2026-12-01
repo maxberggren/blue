@@ -32,6 +32,8 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
 
     m_notificationsEnabled = m_store.meta(QStringLiteral("notifications_enabled"), QStringLiteral("1")) != "0";
     m_sidebarCollapsed = m_store.meta(QStringLiteral("sidebar_collapsed"), QStringLiteral("0")) == "1";
+    const int savedWidth = m_store.meta(QStringLiteral("sidebar_width"), QStringLiteral("300")).toInt();
+    m_sidebarWidth = qBound(210, savedWidth > 0 ? savedWidth : 300, 480);
 
     if (customTransport) {
         m_transport = customTransport;
@@ -297,6 +299,15 @@ void Backend::setSidebarCollapsed(bool collapsed) {
         return;
     m_sidebarCollapsed = collapsed;
     m_store.setMeta(QStringLiteral("sidebar_collapsed"), collapsed ? QStringLiteral("1") : QStringLiteral("0"));
+    emit settingsChanged();
+}
+
+void Backend::setSidebarWidth(int width) {
+    const int clamped = qBound(210, width, 480);
+    if (m_sidebarWidth == clamped)
+        return;
+    m_sidebarWidth = clamped;
+    m_store.setMeta(QStringLiteral("sidebar_width"), QString::number(clamped));
     emit settingsChanged();
 }
 

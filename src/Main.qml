@@ -763,7 +763,9 @@ ApplicationWindow {
                 // Left sidebar — single collapseProgress drives all geometry & opacity in lockstep
                 Rectangle {
                     id: sidebar
-                    readonly property real expandedWidth: win.narrow ? 236 : 300
+                    property real dragWidth: backend.sidebarWidth
+                    readonly property real maxSidebarWidth: Math.max(210, Math.min(480, win.width - 340))
+                    readonly property real expandedWidth: Math.max(210, Math.min(maxSidebarWidth, sidebarResizer.pressed ? dragWidth : backend.sidebarWidth))
                     readonly property real collapsedWidth: 68
                     property real collapseProgress: backend.sidebarCollapsed ? 1.0 : 0.0
 
@@ -1138,11 +1140,59 @@ ApplicationWindow {
                     }
                 }
 
-                // Vertical hairline
+                // Vertical hairline & draggable sidebar resize handle
                 Rectangle {
                     Layout.fillHeight: true
-                    width: 1
-                    color: theme.borderSubtle
+                    Layout.preferredWidth: 1
+                    z: 10
+                    color: sidebarResizer.pressed ? theme.accent
+                         : (sidebarResizer.containsMouse ? theme.border : theme.borderSubtle)
+                    Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+                    MouseArea {
+                        id: sidebarResizer
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 9
+                        hoverEnabled: true
+                        cursorShape: Qt.SizeHorCursor
+
+                        property real pressStartX: 0
+                        property real startWidth: 300
+
+                        onPressed: function(mouse) {
+                            pressStartX = mapToItem(rootFocus, mouse.x, 0).x
+                            startWidth = backend.sidebarCollapsed ? sidebar.collapsedWidth : sidebar.expandedWidth
+                            sidebar.dragWidth = Math.max(210, startWidth)
+                        }
+
+                        onPositionChanged: function(mouse) {
+                            if (!pressed)
+                                return
+                            const curX = mapToItem(rootFocus, mouse.x, 0).x
+                            const targetW = startWidth + (curX - pressStartX)
+                            if (targetW < 135) {
+                                backend.sidebarCollapsed = true
+                            } else {
+                                if (backend.sidebarCollapsed && targetW >= 165)
+                                    backend.sidebarCollapsed = false
+                                if (!backend.sidebarCollapsed)
+                                    sidebar.dragWidth = Math.max(210, Math.min(sidebar.maxSidebarWidth, targetW))
+                            }
+                        }
+
+                        onReleased: {
+                            if (!backend.sidebarCollapsed)
+                                backend.sidebarWidth = Math.round(sidebar.dragWidth)
+                        }
+
+                        onDoubleClicked: {
+                            backend.sidebarCollapsed = false
+                            sidebar.dragWidth = 300
+                            backend.sidebarWidth = 300
+                        }
+                    }
                 }
 
                 // Right conversation pane

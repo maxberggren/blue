@@ -56,6 +56,7 @@ class Backend : public QObject {
     Q_PROPERTY(int contactCount READ contactCount NOTIFY dataChanged)
     Q_PROPERTY(bool notificationsEnabled READ notificationsEnabled WRITE setNotificationsEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool sidebarCollapsed READ sidebarCollapsed WRITE setSidebarCollapsed NOTIFY settingsChanged)
+    Q_PROPERTY(int sidebarWidth READ sidebarWidth WRITE setSidebarWidth NOTIFY settingsChanged)
     Q_PROPERTY(QString noticeText READ noticeText NOTIFY noticeChanged)
     Q_PROPERTY(QString pairingDeviceName READ pairingDeviceName NOTIFY pairingPromptChanged)
     Q_PROPERTY(QString pairingPasskey READ pairingPasskey NOTIFY pairingPromptChanged)
@@ -122,6 +123,8 @@ public:
     void setNotificationsEnabled(bool enabled);
     bool sidebarCollapsed() const { return m_sidebarCollapsed; }
     void setSidebarCollapsed(bool collapsed);
+    int sidebarWidth() const { return m_sidebarWidth; }
+    void setSidebarWidth(int width);
 
     QString noticeText() const { return m_noticeText; }
     QString pairingDeviceName() const { return m_pairingDeviceName; }
@@ -224,6 +227,7 @@ private:
     QString m_deviceSearchQuery;
     bool m_notificationsEnabled = true;
     bool m_sidebarCollapsed = false;
+    int m_sidebarWidth = 300;
     bool m_windowFocused = true;
     QString m_noticeText;
     QString m_contactsSyncStatus;

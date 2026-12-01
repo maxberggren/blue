@@ -8,7 +8,6 @@
         <file alias="ActionButton.qml">ActionButton.qml</file>
         <file alias="AvatarCircle.qml">AvatarCircle.qml</file>
         <file alias="AvatarCropSheet.qml">AvatarCropSheet.qml</file>
-        <file alias="PoofOverlay.qml">PoofOverlay.qml</file>
         <file alias="FilterInput.qml">FilterInput.qml</file>
         <file alias="ThinScrollBar.qml">ThinScrollBar.qml</file>
         <file alias="icons/plus.svg">icons/plus.svg</file>

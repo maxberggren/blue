@@ -45,10 +45,6 @@ public:
     // org.freedesktop.Notifications image-path hints.
     QString notificationIconPath(const QString &key, const QString &initials);
 
-    // Samples up to 6 most-saturated RGB triples from the contact's current avatar
-    // (custom photo or frozen smoke) for particle/poof animations.
-    QVector<QColor> sampleColors(const QString &key);
-
     static QImage generateFrozenSmoke(const QString &seedKey, int sizePx, bool circularMask = true);
     static QString keyHash(const QString &key);
 

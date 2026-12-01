@@ -22,9 +22,6 @@ ApplicationWindow {
     property bool newChatVisible: false
     property bool helpVisible: false
     property string confirmDeleteKey: ""
-    property string poofingKey: ""
-    property string poofingHiddenKey: ""
-    property var pendingPoofTarget: null
     property string lastThreadKey: ""
     property bool syncingSpin: false
     property bool atBottom: true
@@ -49,57 +46,6 @@ ApplicationWindow {
         id: syncSpinTimer
         interval: 900
         onTriggered: win.syncingSpin = false
-    }
-
-    Timer {
-        id: poofBeatTimer
-        interval: 150
-        onTriggered: {
-            const target = win.pendingPoofTarget
-            win.pendingPoofTarget = null
-            if (!target)
-                return
-            const k = target.key
-            const item = target.item
-            if (!item) {
-                win.poofingKey = ""
-                win.poofingHiddenKey = ""
-                backend.deleteThread(k)
-                return
-            }
-            const pt = item.mapToItem(rootFocus, 6, 0)
-            const rw = Math.max(24, item.width - 12)
-            const rh = Math.max(24, item.height)
-            win.poofingHiddenKey = k
-            poofLoader.active = true
-            poofLoader.item.trigger(pt.x, pt.y, rw, rh, backend.avatarColors(k), function() {
-                win.poofingKey = ""
-                win.poofingHiddenKey = ""
-                backend.deleteThread(k)
-            })
-        }
-    }
-
-    function poofAndDeleteThread(k) {
-        if (!k || k.length === 0)
-            return
-        let found = null
-        const kids = threadList.contentItem.children
-        for (let i = 0; i < kids.length; i++) {
-            const c = kids[i]
-            if (c && c.threadKey === k) {
-                found = c
-                break
-            }
-        }
-        if (!found) {
-            backend.deleteThread(k)
-            return
-        }
-        win.poofingKey = k
-        win.poofingHiddenKey = ""
-        win.pendingPoofTarget = { key: k, item: found }
-        poofBeatTimer.restart()
     }
 
     function triggerSync() {
@@ -874,6 +820,22 @@ ApplicationWindow {
                             bottomMargin: 6
                             ScrollBar.vertical: ThinScrollBar {}
 
+                            remove: Transition {
+                                ParallelAnimation {
+                                    NumberAnimation { property: "opacity"; to: 0.0; duration: 160; easing.type: Easing.OutCubic }
+                                    NumberAnimation { property: "scale"; to: 0.94; duration: 160; easing.type: Easing.OutCubic }
+                                }
+                            }
+                            removeDisplaced: Transition {
+                                NumberAnimation { properties: "x,y"; duration: 200; easing.type: Easing.OutQuart }
+                            }
+                            move: Transition {
+                                NumberAnimation { properties: "x,y"; duration: 200; easing.type: Easing.OutQuart }
+                            }
+                            moveDisplaced: Transition {
+                                NumberAnimation { properties: "x,y"; duration: 200; easing.type: Easing.OutQuart }
+                            }
+
                             delegate: Item {
                                 id: threadRow
                                 required property string threadKey
@@ -886,14 +848,8 @@ ApplicationWindow {
                                 required property string initials
 
                                 readonly property bool selected: backend.activeThreadKey === threadKey
-                                readonly property bool isPoofing: win.poofingKey === threadKey
-                                readonly property bool isPoofHidden: win.poofingHiddenKey === threadKey
                                 width: threadList.width
                                 height: 62
-                                scale: isPoofing ? 1.04 : 1.0
-                                opacity: isPoofHidden ? 0.0 : (isPoofing ? 0.72 : 1.0)
-                                Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                Behavior on opacity { NumberAnimation { duration: isPoofHidden ? 1 : 150; easing.type: Easing.OutCubic } }
 
                                 Rectangle {
                                     anchors.fill: parent
@@ -1893,21 +1849,11 @@ ApplicationWindow {
                             onClicked: {
                                 const k = win.confirmDeleteKey
                                 win.confirmDeleteKey = ""
-                                win.poofAndDeleteThread(k)
+                                backend.deleteThread(k)
                             }
                         }
                     }
                 }
-            }
-        }
-
-        Loader {
-            id: poofLoader
-            anchors.fill: parent
-            z: 50
-            active: false
-            sourceComponent: PoofOverlay {
-                onFinished: poofLoader.active = false
             }
         }
 

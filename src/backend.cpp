@@ -710,14 +710,6 @@ QString Backend::avatarUrl(const QString &key) const {
            QString::number(ver);
 }
 
-QVariantList Backend::avatarColors(const QString &key) {
-    QVariantList out;
-    const auto cols = m_avatars.sampleColors(key);
-    for (const QColor &c : cols)
-        out.append(QVariantList{c.red(), c.green(), c.blue()});
-    return out;
-}
-
 bool Backend::hasCustomAvatar(const QString &key) const {
     return m_avatars.hasCustomAvatar(key);
 }

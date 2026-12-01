@@ -34,10 +34,6 @@ Item {
             anchors.rightMargin: 6
             spacing: 8
 
-            HoverHandler {
-                cursorShape: Qt.IBeamCursor
-            }
-
             Image {
                 Layout.preferredWidth: 14
                 Layout.preferredHeight: 14
@@ -52,6 +48,13 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
+                MouseArea {
+                    anchors.fill: parent
+                    z: 10
+                    acceptedButtons: Qt.NoButton
+                    cursorShape: Qt.IBeamCursor
+                }
+
                 TextInput {
                     id: input
                     anchors.fill: parent
@@ -65,8 +68,6 @@ Item {
                     onAccepted: root.accepted()
                     Keys.onDownPressed: root.downPressed()
                     Keys.onUpPressed: root.upPressed()
-
-                    HoverHandler { cursorShape: Qt.IBeamCursor }
                 }
 
                 Label {

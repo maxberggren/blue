@@ -1663,7 +1663,12 @@ ApplicationWindow {
 
                                     Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
-                                    HoverHandler { cursorShape: Qt.IBeamCursor }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        z: 10
+                                        acceptedButtons: Qt.NoButton
+                                        cursorShape: Qt.IBeamCursor
+                                    }
 
                                     ScrollView {
                                         id: composerScroll
@@ -1673,8 +1678,6 @@ ApplicationWindow {
                                         anchors.topMargin: 6
                                         anchors.bottomMargin: 6
                                         clip: true
-
-                                        HoverHandler { cursorShape: Qt.IBeamCursor }
 
                                         TextEdit {
                                             id: composer
@@ -1688,8 +1691,6 @@ ApplicationWindow {
                                             selectedTextColor: theme.accentForeground
                                             font.family: theme.fontFamily
                                             font.pixelSize: 14
-
-                                            HoverHandler { cursorShape: Qt.IBeamCursor }
 
                                             Label {
                                                 anchors.left: parent.left

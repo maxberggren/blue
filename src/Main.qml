@@ -96,26 +96,185 @@ ApplicationWindow {
         }
     }
 
-    // Sidebar thread right-click context menu
-    Menu {
+    // Sidebar thread right-click context menu (styled to match Omarchy theme)
+    Popup {
         id: threadMenu
         property string targetKey: ""
         property bool targetPinned: false
         property int targetUnread: 0
 
-        MenuItem {
-            text: threadMenu.targetPinned ? qsTr("Unpin conversation") : qsTr("Pin conversation")
-            onTriggered: backend.togglePinThread(threadMenu.targetKey)
+        padding: 4
+        width: 196
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
+            }
         }
-        MenuItem {
-            text: qsTr("Mark as read")
-            enabled: threadMenu.targetUnread > 0
-            onTriggered: backend.markThreadRead(threadMenu.targetKey)
+        exit: Transition {
+            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 90; easing.type: Easing.OutCubic }
         }
-        MenuSeparator {}
-        MenuItem {
-            text: qsTr("Delete conversation")
-            onTriggered: win.confirmDeleteKey = threadMenu.targetKey
+
+        background: Rectangle {
+            radius: theme.radius
+            color: theme.elevated
+            border.color: theme.border
+            border.width: 1
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 2
+
+            // Pin / Unpin
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 32
+                radius: theme.smallRadius
+                color: pinArea.containsMouse ? theme.surfaceHover : "transparent"
+                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 9
+
+                    Image {
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 28
+                        sourceSize.height: 28
+                        smooth: true
+                        source: "image://icon/" + (threadMenu.targetPinned ? "star-filled" : "star") + "/" +
+                                theme.hex(threadMenu.targetPinned ? theme.accent : theme.textSecondary)
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: threadMenu.targetPinned ? qsTr("Unpin conversation") : qsTr("Pin conversation")
+                        font.pixelSize: 12
+                        color: theme.textPrimary
+                    }
+                }
+
+                MouseArea {
+                    id: pinArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        const k = threadMenu.targetKey
+                        threadMenu.close()
+                        backend.togglePinThread(k)
+                    }
+                }
+            }
+
+            // Mark as read
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 32
+                radius: theme.smallRadius
+                visible: threadMenu.targetUnread > 0
+                color: readArea.containsMouse ? theme.surfaceHover : "transparent"
+                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 9
+
+                    Image {
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 28
+                        sourceSize.height: 28
+                        smooth: true
+                        source: "image://icon/refresh/" + theme.hex(theme.textSecondary)
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Mark as read")
+                        font.pixelSize: 12
+                        color: theme.textPrimary
+                    }
+                }
+
+                MouseArea {
+                    id: readArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        const k = threadMenu.targetKey
+                        threadMenu.close()
+                        backend.markThreadRead(k)
+                    }
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.leftMargin: 6
+                Layout.rightMargin: 6
+                Layout.topMargin: 2
+                Layout.bottomMargin: 2
+                height: 1
+                color: theme.borderSubtle
+            }
+
+            // Delete conversation
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 32
+                radius: theme.smallRadius
+                color: delArea.containsMouse ? theme.danger : "transparent"
+                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 9
+
+                    Image {
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 28
+                        sourceSize.height: 28
+                        smooth: true
+                        source: "image://icon/trash/" + theme.hex(delArea.containsMouse ? "#ffffff" : theme.danger)
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Delete conversation")
+                        font.pixelSize: 12
+                        color: delArea.containsMouse ? "#ffffff" : theme.danger
+                    }
+                }
+
+                MouseArea {
+                    id: delArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        const k = threadMenu.targetKey
+                        threadMenu.close()
+                        win.confirmDeleteKey = k
+                    }
+                }
+            }
         }
     }
 
@@ -485,7 +644,10 @@ ApplicationWindow {
                                                 threadMenu.targetKey = threadKey
                                                 threadMenu.targetPinned = pinned
                                                 threadMenu.targetUnread = unreadCount
-                                                threadMenu.popup()
+                                                const pt = rowMouse.mapToItem(rootFocus, mouse.x, mouse.y)
+                                                threadMenu.x = Math.min(pt.x, win.width - threadMenu.width - 8)
+                                                threadMenu.y = Math.min(pt.y, win.height - 132)
+                                                threadMenu.open()
                                             } else {
                                                 backend.selectThread(threadKey)
                                                 composer.forceActiveFocus()
@@ -686,13 +848,6 @@ ApplicationWindow {
                                     tooltip: qsTr("Sync inbox & contacts (Ctrl+R)")
                                     onClicked: win.triggerSync()
                                 }
-
-                                IconButton {
-                                    iconName: "trash"
-                                    hoverIconColor: theme.danger
-                                    tooltip: qsTr("Delete conversation")
-                                    onClicked: win.confirmDeleteKey = backend.activeThreadKey
-                                }
                             }
 
                             Rectangle {
@@ -738,6 +893,8 @@ ApplicationWindow {
                                         color: theme.surface
                                         border.color: rosterField.activeFocus ? theme.accent : theme.border
                                         border.width: 1
+
+                                        HoverHandler { cursorShape: Qt.IBeamCursor }
 
                                         TextInput {
                                             id: rosterField
@@ -1029,6 +1186,8 @@ ApplicationWindow {
                                     border.width: 1
 
                                     Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+                                    HoverHandler { cursorShape: Qt.IBeamCursor }
 
                                     ScrollView {
                                         id: composerScroll

@@ -601,13 +601,6 @@ ApplicationWindow {
                                 onClicked: win.newChatVisible = true
                             }
 
-                            IconButton {
-                                visible: !backend.sidebarCollapsed
-                                iconName: "settings"
-                                active: win.setupVisible
-                                onClicked: win.setupVisible = true
-                            }
-
                             Item {
                                 Layout.fillWidth: backend.sidebarCollapsed
                                 implicitWidth: 32
@@ -888,6 +881,15 @@ ApplicationWindow {
                                 font.pixelSize: 11
                                 font.features: ({ "tnum": 1 })
                                 color: backend.syncingContacts ? theme.accent : theme.textMuted
+                            }
+
+                            IconButton {
+                                implicitWidth: 28
+                                implicitHeight: 28
+                                iconName: "settings"
+                                iconSize: 15
+                                active: win.setupVisible
+                                onClicked: win.setupVisible = true
                             }
 
                             IconButton {

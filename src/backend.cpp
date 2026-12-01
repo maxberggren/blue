@@ -625,9 +625,11 @@ QString Backend::avatarUrl(const QString &key) const {
     if (key.isEmpty())
         return {};
     const int ver = m_avatarVersions.value(key, 1);
-    return QStringLiteral("image://avatar/%1?v=%2")
-        .arg(QString::fromLatin1(QUrl::toPercentEncoding(key)))
-        .arg(ver);
+    // Avoid chained .arg().arg(): percent-encoded '+' (%2B) contains "%2".
+    return QStringLiteral("image://avatar/") +
+           QString::fromLatin1(QUrl::toPercentEncoding(key)) +
+           QStringLiteral("?v=") +
+           QString::number(ver);
 }
 
 bool Backend::hasCustomAvatar(const QString &key) const {

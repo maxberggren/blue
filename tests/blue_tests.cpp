@@ -397,6 +397,26 @@ private slots:
         QVERIFY(mgr.clearCustomAvatar("addr:+46705550142"));
         QVERIFY(!mgr.hasCustomOverride("addr:+46705550142"));
         QCOMPARE(mgr.renderAvatar("addr:+46705550142", 64), defaultSmoke);
+
+        // Regression test: percent-encoded '+' (%2B) in phone numbers must never
+        // be corrupted by QString::arg() when building avatarUrl().
+        blue::Backend backend(dir.filePath("avatar-url.db"));
+        const QString url1 = backend.avatarUrl("addr:+46735826391");
+        QVERIFY2(url1.contains("%2B46735826391?v=1"), qPrintable(url1));
+        QVERIFY(backend.saveCroppedAvatar("addr:+46735826391", srcPath, 0.5, 0.0, 0.5, 1.0));
+        const QString url2 = backend.avatarUrl("addr:+46735826391");
+        QVERIFY2(url2.contains("%2B46735826391?v=2"), qPrintable(url2));
+        blue::AvatarProvider provider(backend.avatars());
+        const QString providerId = url2.mid(QStringLiteral("image://avatar/").size());
+        QSize sz;
+        const QImage loaded = provider.requestImage(providerId, &sz, QSize(64, 64));
+        const QColor loadedCenter = loaded.pixelColor(32, 32);
+        QVERIFY2(loadedCenter.blue() > 180 && loadedCenter.red() < 80,
+                 qPrintable(QString("AvatarProvider failed to load custom photo for %1: rgb(%2,%3,%4)")
+                                .arg(providerId)
+                                .arg(loadedCenter.red())
+                                .arg(loadedCenter.green())
+                                .arg(loadedCenter.blue())));
     }
 
     void translatorFollowsLanguageAndPlurals() {

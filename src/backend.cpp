@@ -4,15 +4,19 @@
 #include <QClipboard>
 #include <QDateTime>
 #include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QLocale>
 #include <QStandardPaths>
+#include <QUrl>
 #include <QUuid>
 
 namespace blue {
 
 Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *parent)
-    : QObject(parent) {
+    : QObject(parent),
+      m_avatars(dbPath.isEmpty() ? QString() : QFileInfo(dbPath).absolutePath()),
+      m_filePicker(this) {
     QString resolvedDb = dbPath;
     if (resolvedDb.isEmpty()) {
         QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -63,6 +67,18 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
 
     m_noticeTimer.setSingleShot(true);
     connect(&m_noticeTimer, &QTimer::timeout, this, &Backend::dismissNotice);
+
+    connect(&m_filePicker, &PortalFilePicker::imagePicked, this, [this](const QString &key, const QString &path) {
+        QString err;
+        if (m_avatars.setCustomAvatar(key, path, &err)) {
+            ++m_avatarVersion;
+            emit avatarsChanged();
+            setNotice(tr("Updated profile picture"), 2500);
+        } else {
+            setNotice(err.isEmpty() ? tr("Could not set profile picture.") : err);
+        }
+    });
+    connect(&m_filePicker, &PortalFilePicker::failed, this, [this](const QString &err) { setNotice(err); });
 
     reloadThreads();
     reloadContacts();
@@ -597,6 +613,34 @@ void Backend::dismissNotice() {
     emit noticeChanged();
 }
 
+QString Backend::avatarUrl(const QString &key) const {
+    if (key.isEmpty())
+        return {};
+    return QStringLiteral("image://avatar/%1?v=%2")
+        .arg(QString::fromLatin1(QUrl::toPercentEncoding(key)))
+        .arg(m_avatarVersion);
+}
+
+bool Backend::hasCustomAvatar(const QString &key) const {
+    return m_avatars.hasCustomAvatar(key);
+}
+
+void Backend::pickAvatarForThread(const QString &threadKey) {
+    if (threadKey.isEmpty())
+        return;
+    m_filePicker.pickImage(threadKey, tr("Choose profile picture"));
+}
+
+void Backend::resetAvatarForThread(const QString &threadKey) {
+    if (threadKey.isEmpty())
+        return;
+    if (m_avatars.clearCustomAvatar(threadKey)) {
+        ++m_avatarVersion;
+        emit avatarsChanged();
+        setNotice(tr("Reset to generated avatar"), 2200);
+    }
+}
+
 void Backend::onAncsNotification(const AncsNotification &notif) {
     m_correlator.recordNotification(notif);
 }
@@ -658,8 +702,16 @@ void Backend::onIncomingMessage(const IncomingMessage &msg) {
     }
 
     if (!msg.fromBackfill && m_notificationsEnabled && (!m_windowFocused || threadKey != m_activeThreadKey)) {
-        if (m_transport)
-            m_transport->showDesktopNotification(threadTitle, msg.body, threadKey);
+        if (m_transport) {
+            const QStringList parts = threadTitle.trimmed().split(' ', Qt::SkipEmptyParts);
+            QString initials = QStringLiteral("#");
+            if (parts.size() >= 2 && parts[0][0].isLetter() && parts[1][0].isLetter())
+                initials = (QString(parts[0][0]) + QString(parts[1][0])).toUpper();
+            else if (!threadTitle.trimmed().isEmpty() && threadTitle.trimmed()[0].isLetterOrNumber())
+                initials = threadTitle.trimmed().left(2).toUpper();
+            const QString iconPath = m_avatars.notificationIconPath(threadKey, initials);
+            m_transport->showDesktopNotification(threadTitle, msg.body, threadKey, iconPath);
+        }
     }
 }
 

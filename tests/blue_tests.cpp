@@ -3,6 +3,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "avatar.h"
 #include "backend.h"
 #include "blueztransport.h"
 #include "protocol.h"
@@ -57,9 +58,11 @@ public:
             emit sendFinished(requestId, QStringLiteral("sent"), {});
     }
     void markMessageRead(const QString &mapHandle) override { markedReadHandles.append(mapHandle); }
-    void showDesktopNotification(const QString &title, const QString &body, const QString &) override {
+    void showDesktopNotification(const QString &title, const QString &body, const QString &,
+                                 const QString &iconPath = {}) override {
         lastNotifTitle = title;
         lastNotifBody = body;
+        lastNotifIconPath = iconPath;
     }
 
     void injectIncoming(const blue::IncomingMessage &m) { emit messageReceived(m); }
@@ -74,6 +77,7 @@ public:
     QStringList markedReadHandles;
     QString lastNotifTitle;
     QString lastNotifBody;
+    QString lastNotifIconPath;
     bool autoCompleteSend = true;
 };
 
@@ -343,6 +347,35 @@ private slots:
         QVERIFY(QMetaType::fromType<blue::DBusManagedObjectMap>().isValid());
         QVERIFY(QMetaType::fromType<blue::DBusMessageListMap>().isValid());
         QVERIFY(QMetaType::fromType<blue::DBusManufacturerData>().isValid());
+    }
+
+    void frozenSmokeAvatarsAndCustomOverride() {
+        QTemporaryDir dir;
+        blue::AvatarManager mgr(dir.path());
+
+        const QImage a1 = blue::AvatarManager::generateFrozenSmoke("addr:+46705550142", 72);
+        const QImage a2 = blue::AvatarManager::generateFrozenSmoke("addr:+46705550142", 72);
+        const QImage b1 = blue::AvatarManager::generateFrozenSmoke("addr:+14155550199", 72);
+        QCOMPARE(a1.size(), QSize(72, 72));
+        QCOMPARE(a1, a2);
+        QVERIFY(a1 != b1);
+
+        const QString notifPath = mgr.notificationIconPath("addr:+46705550142", "ML");
+        QVERIFY(!notifPath.isEmpty());
+        QVERIFY(QFileInfo::exists(notifPath));
+        QCOMPARE(QImage(notifPath).size(), QSize(128, 128));
+
+        // Upload custom photo and verify override + reset.
+        QImage custom(120, 80, QImage::Format_ARGB32);
+        custom.fill(QColor("#3366cc"));
+        const QString srcPath = dir.filePath("upload.png");
+        QVERIFY(custom.save(srcPath, "PNG"));
+
+        QString err;
+        QVERIFY2(mgr.setCustomAvatar("addr:+46705550142", srcPath, &err), qPrintable(err));
+        QVERIFY(mgr.hasCustomAvatar("addr:+46705550142"));
+        QVERIFY(mgr.clearCustomAvatar("addr:+46705550142"));
+        QVERIFY(!mgr.hasCustomAvatar("addr:+46705550142"));
     }
 
     void translatorFollowsLanguageAndPlurals() {

@@ -72,7 +72,8 @@ public:
     virtual void nudgeReconnect() = 0;
     virtual void sendMessage(const QString &requestId, const QStringList &recipients, const QString &body) = 0;
     virtual void markMessageRead(const QString &mapHandle) = 0;
-    virtual void showDesktopNotification(const QString &title, const QString &body, const QString &threadKey) = 0;
+    virtual void showDesktopNotification(const QString &title, const QString &body, const QString &threadKey,
+                                         const QString &iconPath = {}) = 0;
 
 signals:
     void statusChanged();

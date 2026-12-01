@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "avatar.h"
 #include "backend.h"
 #include "iconprovider.h"
 #include "theme.h"
@@ -198,6 +199,7 @@ int cmdScreenshot(int argc, char **argv) {
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("icon"), new blue::IconProvider);
+    engine.addImageProvider(QStringLiteral("avatar"), new blue::AvatarProvider(backend.avatars()));
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
@@ -277,6 +279,7 @@ int main(int argc, char *argv[]) {
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("icon"), new blue::IconProvider);
+    engine.addImageProvider(QStringLiteral("avatar"), new blue::AvatarProvider(backend.avatars()));
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);

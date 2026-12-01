@@ -221,6 +221,100 @@ ApplicationWindow {
                 }
             }
 
+            // Set custom photo
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 32
+                radius: theme.smallRadius
+                color: photoArea.containsMouse ? theme.surfaceHover : "transparent"
+                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 9
+
+                    Image {
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 28
+                        sourceSize.height: 28
+                        smooth: true
+                        source: "image://icon/camera/" + theme.hex(theme.textSecondary)
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Set photo…")
+                        font.pixelSize: 12
+                        color: theme.textPrimary
+                    }
+                }
+
+                MouseArea {
+                    id: photoArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        const k = threadMenu.targetKey
+                        threadMenu.close()
+                        backend.pickAvatarForThread(k)
+                    }
+                }
+            }
+
+            // Reset custom photo
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 32
+                radius: theme.smallRadius
+                visible: {
+                    const _v = backend.avatarVersion
+                    return threadMenu.targetKey.length > 0 && backend.hasCustomAvatar(threadMenu.targetKey)
+                }
+                color: resetPhotoArea.containsMouse ? theme.surfaceHover : "transparent"
+                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 9
+
+                    Image {
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 28
+                        sourceSize.height: 28
+                        smooth: true
+                        source: "image://icon/close/" + theme.hex(theme.textSecondary)
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Reset photo")
+                        font.pixelSize: 12
+                        color: theme.textPrimary
+                    }
+                }
+
+                MouseArea {
+                    id: resetPhotoArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        const k = threadMenu.targetKey
+                        threadMenu.close()
+                        backend.resetAvatarForThread(k)
+                    }
+                }
+            }
+
             Rectangle {
                 Layout.fillWidth: true
                 Layout.leftMargin: 6
@@ -499,6 +593,7 @@ ApplicationWindow {
                             ScrollBar.vertical: ThinScrollBar {}
 
                             delegate: Item {
+                                id: threadRow
                                 required property string threadKey
                                 required property string title
                                 required property string preview
@@ -543,22 +638,11 @@ ApplicationWindow {
                                         anchors.rightMargin: 10
                                         spacing: 10
 
-                                        // Avatar circle
-                                        Rectangle {
-                                            width: 36
-                                            height: 36
-                                            radius: 18
-                                            color: selected ? theme.accent : theme.surface
-
-                                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-                                            Label {
-                                                anchors.centerIn: parent
-                                                text: initials
-                                                color: selected ? theme.accentForeground : theme.textPrimary
-                                                font.pixelSize: 12
-                                                font.weight: Font.DemiBold
-                                            }
+                                        // Frozen-smoke / custom avatar circle
+                                        AvatarCircle {
+                                            avatarKey: threadRow.threadKey
+                                            initials: threadRow.initials
+                                            size: 38
                                         }
 
                                         ColumnLayout {
@@ -798,21 +882,12 @@ ApplicationWindow {
                                 anchors.rightMargin: 12
                                 spacing: 12
 
-                                Rectangle {
-                                    width: 34
-                                    height: 34
-                                    radius: 17
-                                    color: theme.accentSubtle
-                                    border.color: theme.borderSubtle
-                                    border.width: 1
-
-                                    Label {
-                                        anchors.centerIn: parent
-                                        text: backend.activeThreadInitials
-                                        color: theme.accent
-                                        font.pixelSize: 12
-                                        font.weight: Font.DemiBold
-                                    }
+                                AvatarCircle {
+                                    avatarKey: backend.activeThreadKey
+                                    initials: backend.activeThreadInitials
+                                    size: 36
+                                    editable: true
+                                    onClicked: backend.pickAvatarForThread(backend.activeThreadKey)
                                 }
 
                                 ColumnLayout {

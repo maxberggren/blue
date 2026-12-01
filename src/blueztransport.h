@@ -74,7 +74,8 @@ public:
     void nudgeReconnect() override;
     void sendMessage(const QString &requestId, const QStringList &recipients, const QString &body) override;
     void markMessageRead(const QString &mapHandle) override;
-    void showDesktopNotification(const QString &title, const QString &body, const QString &threadKey) override;
+    void showDesktopNotification(const QString &title, const QString &body, const QString &threadKey,
+                                 const QString &iconPath = {}) override;
 
 public slots:
     // org.bluez.Agent1 callbacks (exported at /org/blue/agent during pairing).

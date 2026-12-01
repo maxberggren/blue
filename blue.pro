@@ -11,10 +11,12 @@ INCLUDEPATH += src
 DEPENDPATH += src
 
 HEADERS += \
+    src/avatar.h \
     src/backend.h \
     src/blueztransport.h \
     src/iconprovider.h \
     src/models.h \
+    src/portalfilepicker.h \
     src/protocol.h \
     src/store.h \
     src/theme.h \
@@ -22,11 +24,13 @@ HEADERS += \
     src/transport.h
 
 SOURCES += \
+    src/avatar.cpp \
     src/backend.cpp \
     src/blueztransport.cpp \
     src/iconprovider.cpp \
     src/main.cpp \
     src/models.cpp \
+    src/portalfilepicker.cpp \
     src/protocol.cpp \
     src/store.cpp \
     src/theme.cpp \

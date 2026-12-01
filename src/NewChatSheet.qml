@@ -136,6 +136,7 @@ Item {
                     ScrollBar.vertical: ThinScrollBar {}
 
                     delegate: Rectangle {
+                        id: contactRow
                         required property int index
                         required property string displayName
                         required property string address
@@ -157,19 +158,10 @@ Item {
                             anchors.rightMargin: 10
                             spacing: 10
 
-                            Rectangle {
-                                width: 32
-                                height: 32
-                                radius: 16
-                                color: ListView.isCurrentItem ? theme.accent : theme.elevated
-
-                                Label {
-                                    anchors.centerIn: parent
-                                    text: initials
-                                    font.pixelSize: 11
-                                    font.weight: Font.DemiBold
-                                    color: ListView.isCurrentItem ? theme.accentForeground : theme.textPrimary
-                                }
+                            AvatarCircle {
+                                avatarKey: "addr:" + contactRow.normalized
+                                initials: contactRow.initials
+                                size: 32
                             }
 
                             ColumnLayout {

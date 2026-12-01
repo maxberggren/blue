@@ -6,6 +6,7 @@
         <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
         <file alias="IconButton.qml">IconButton.qml</file>
         <file alias="ActionButton.qml">ActionButton.qml</file>
+        <file alias="AvatarCircle.qml">AvatarCircle.qml</file>
         <file alias="FilterInput.qml">FilterInput.qml</file>
         <file alias="ThinScrollBar.qml">ThinScrollBar.qml</file>
         <file alias="icons/plus.svg">icons/plus.svg</file>
@@ -23,6 +24,7 @@
         <file alias="icons/chevron-down.svg">icons/chevron-down.svg</file>
         <file alias="icons/bluetooth.svg">icons/bluetooth.svg</file>
         <file alias="icons/alert.svg">icons/alert.svg</file>
+        <file alias="icons/camera.svg">icons/camera.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
         <file alias="i18n/sv.json">i18n/sv.json</file>

@@ -1,6 +1,8 @@
 #pragma once
 
+#include "avatar.h"
 #include "models.h"
+#include "portalfilepicker.h"
 #include "protocol.h"
 #include "store.h"
 #include "transport.h"
@@ -56,6 +58,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString noticeText READ noticeText NOTIFY noticeChanged)
     Q_PROPERTY(QString pairingDeviceName READ pairingDeviceName NOTIFY pairingPromptChanged)
     Q_PROPERTY(QString pairingPasskey READ pairingPasskey NOTIFY pairingPromptChanged)
+    Q_PROPERTY(int avatarVersion READ avatarVersion NOTIFY avatarsChanged)
     Q_PROPERTY(bool demoMode READ demoMode NOTIFY statusChanged)
 
 public:
@@ -68,6 +71,7 @@ public:
     Store &store() { return m_store; }
     const Store &store() const { return m_store; }
     Transport *transport() const { return m_transport; }
+    AvatarManager *avatars() { return &m_avatars; }
 
     QObject *threadsModel() { return &m_threadsModel; }
     QObject *messagesModel() { return &m_messagesModel; }
@@ -119,6 +123,7 @@ public:
     QString noticeText() const { return m_noticeText; }
     QString pairingDeviceName() const { return m_pairingDeviceName; }
     QString pairingPasskey() const { return m_pairingPasskey; }
+    int avatarVersion() const { return m_avatarVersion; }
     bool demoMode() const { return m_demoMode; }
 
     Q_INVOKABLE void selectThread(const QString &threadKey);
@@ -149,6 +154,10 @@ public:
 
     Q_INVOKABLE void setWindowFocused(bool focused);
     Q_INVOKABLE void dismissNotice();
+    Q_INVOKABLE QString avatarUrl(const QString &key) const;
+    Q_INVOKABLE bool hasCustomAvatar(const QString &key) const;
+    Q_INVOKABLE void pickAvatarForThread(const QString &threadKey);
+    Q_INVOKABLE void resetAvatarForThread(const QString &threadKey);
     Q_INVOKABLE QString formatTimestamp(qint64 epochMs) const;
     Q_INVOKABLE QString formatThreadTime(qint64 epochMs) const;
 
@@ -163,6 +172,7 @@ signals:
     void noticeChanged();
     void contactsSyncStatusChanged();
     void pairingPromptChanged();
+    void avatarsChanged();
 
 private:
     TransportStatus currentStatus() const;
@@ -179,6 +189,9 @@ private:
     void onSendFinished(const QString &requestId, const QString &outcome, const QString &error);
 
     Store m_store;
+    AvatarManager m_avatars;
+    PortalFilePicker m_filePicker;
+    int m_avatarVersion = 1;
     Transport *m_transport = nullptr;
     bool m_ownsTransport = false;
     bool m_demoMode = false;

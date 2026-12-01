@@ -1615,7 +1615,8 @@ void BluezTransport::onPbapInterfacesRemoved(const QDBusObjectPath &path, const 
     }
 }
 
-void BluezTransport::showDesktopNotification(const QString &title, const QString &body, const QString &) {
+void BluezTransport::showDesktopNotification(const QString &title, const QString &body, const QString &,
+                                             const QString &iconPath) {
     auto session = QDBusConnection::sessionBus();
     if (!session.isConnected())
         return;
@@ -1624,9 +1625,11 @@ void BluezTransport::showDesktopNotification(const QString &title, const QString
         "org.freedesktop.Notifications", "Notify");
     QVariantMap hints;
     hints.insert(QStringLiteral("desktop-entry"), QStringLiteral("blue"));
+    if (!iconPath.isEmpty())
+        hints.insert(QStringLiteral("image-path"), iconPath);
     msg << QStringLiteral("Blue")
         << quint32(0)
-        << QStringLiteral("blue")
+        << (iconPath.isEmpty() ? QStringLiteral("blue") : iconPath)
         << title
         << body
         << QStringList{}

@@ -61,8 +61,4 @@ Item {
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
     }
-
-    ToolTip.visible: root.hovered && root.tooltip.length > 0
-    ToolTip.delay: 450
-    ToolTip.text: root.tooltip
 }

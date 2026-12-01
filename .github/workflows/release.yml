@@ -51,10 +51,10 @@ jobs:
 
           useradd -m builder || true
           chown -R builder:builder .
-          su - builder -c "cd '$PWD/pkgbuild' && makepkg -f --noconfirm --nodeps"
+          su - builder -c "cd '$PWD/pkgbuild' && PKGEXT='.pkg.tar.zst' makepkg -f --noconfirm --nodeps"
 
           mkdir -p dist
-          cp pkgbuild/blue-*.pkg.tar.zst dist/
+          cp pkgbuild/blue-*.pkg.tar.* dist/
           cp build/blue "dist/blue-linux-${{ matrix.arch }}"
           strip "dist/blue-linux-${{ matrix.arch }}" || true
           ls -lh dist/

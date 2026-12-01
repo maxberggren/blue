@@ -1,4 +1,4 @@
-QT += core gui qml quick quickcontrols2 dbus svg
+QT += core gui qml quick quickcontrols2 dbus svg network
 
 CONFIG += c++20 release
 QMAKE_CXXFLAGS_RELEASE += -O3 -flto=auto
@@ -17,6 +17,8 @@ HEADERS += \
     src/backend.h \
     src/blueztransport.h \
     src/iconprovider.h \
+    src/ipc.h \
+    src/mcp.h \
     src/models.h \
     src/portalfilepicker.h \
     src/protocol.h \
@@ -30,7 +32,9 @@ SOURCES += \
     src/backend.cpp \
     src/blueztransport.cpp \
     src/iconprovider.cpp \
+    src/ipc.cpp \
     src/main.cpp \
+    src/mcp.cpp \
     src/models.cpp \
     src/portalfilepicker.cpp \
     src/protocol.cpp \

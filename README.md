@@ -85,16 +85,35 @@ blue status [--json]                                # Bluetooth, OBEX, MAP, PBAP
 blue threads [--json] [--search Q] [--unread]       # list conversations
 blue messages <target> [--json] [--limit N]         # show recent messages in a conversation
 blue send <target> <message...> [--stdin] [--json]  # send a message via your paired iPhone
+blue draft <target> <message...>                    # pre-fill a draft in the open Blue window
 blue read <target>                                  # mark a conversation as read
 blue search <query> [--json] [--limit N]            # search across all stored message bodies
 blue contacts [--json] [--search Q] [--limit N]     # list or search synced iPhone contacts
 blue sync [--contacts] [--inbox] [--json]           # sync inbox and/or contacts over Bluetooth
 blue watch [--json]                                 # stream incoming messages live (NDJSON with --json)
+blue mcp [--allow-send]                             # run an MCP stdio server for local AI agents
 blue screenshot <out.png>                           # render the window offscreen with demo data
 blue skill install                                  # install the agent skill to ~/.agents/skills/blue/
 ```
 
-`<target>` can be a thread key (`addr:+46...`), a phone number or Apple ID email, or a contact/conversation name (case-insensitive substring match; refuses to guess if ambiguous).
+`<target>` can be a thread key (`addr:+46...`), a phone number or Apple ID email, or a contact/conversation name (case-insensitive substring match; refuses to guess if ambiguous). When the `blue` desktop window is open, `blue send`, `blue draft`, `blue status`, and `blue mcp` automatically route through its active Bluetooth MAP session over an owner-only local Unix socket (`$XDG_RUNTIME_DIR/blue-ipc.sock`).
+
+## MCP Server (for Claude, Cursor, Antigravity, etc.)
+
+`blue mcp` exposes a native Model Context Protocol (JSON-RPC 2.0 over stdio) server. It is **read-only + safe drafts by default** (`blue_status`, `blue_list_threads`, `blue_read_messages`, `blue_search_messages`, `blue_list_contacts`, `blue_draft_message`). Pass `--allow-send` if you also want to expose `blue_send_message`.
+
+Example MCP client config:
+
+```json
+{
+  "mcpServers": {
+    "blue": {
+      "command": "blue",
+      "args": ["mcp"]
+    }
+  }
+}
+```
 
 ## Development
 

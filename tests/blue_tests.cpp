@@ -1,11 +1,15 @@
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QtTest>
 
 #include "avatar.h"
 #include "backend.h"
 #include "blueztransport.h"
+#include "ipc.h"
+#include "mcp.h"
 #include "protocol.h"
 #include "store.h"
 #include "theme.h"
@@ -434,6 +438,71 @@ private slots:
         QCOMPARE(translator.translate("Main", "Messages"), QString("Beskeder"));
         QCOMPARE(translator.translate("Main", "%n contacts", nullptr, 1), QString("%n kontakt"));
         QCOMPARE(translator.translate("Main", "%n contacts", nullptr, 5), QString("%n kontakter"));
+    }
+
+    void mcpServerReadOnlyAndAllowSend() {
+        QTemporaryDir dir;
+        const QString db = dir.filePath("mcp.db");
+        {
+            blue::Backend backend(db);
+            backend.loadDemoData();
+        }
+
+        const QString fakeSock = dir.filePath("no-gui.sock");
+        blue::McpServer ro(db, false, fakeSock);
+
+        // Initialize handshake.
+        const auto init = ro.handleMessage({{"jsonrpc", "2.0"}, {"id", 1}, {"method", "initialize"}});
+        QVERIFY(init.has_value());
+        QCOMPARE(init->value("result").toObject().value("protocolVersion").toString(), QString("2024-11-05"));
+
+        // Read-only server must NOT expose blue_send_message.
+        const auto toolsRo = ro.handleMessage({{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}});
+        QVERIFY(toolsRo.has_value());
+        const QJsonArray roArr = toolsRo->value("result").toObject().value("tools").toArray();
+        bool hasSendRo = false;
+        for (const auto &v : roArr)
+            if (v.toObject().value("name").toString() == "blue_send_message")
+                hasSendRo = true;
+        QVERIFY(!hasSendRo);
+
+        // Calling blue_send_message on read-only server returns an error.
+        const auto denied = ro.handleMessage({
+            {"jsonrpc", "2.0"},
+            {"id", 3},
+            {"method", "tools/call"},
+            {"params", QJsonObject{
+                {"name", "blue_send_message"},
+                {"arguments", QJsonObject{{"target", "Maja"}, {"message", "hello"}}},
+            }},
+        });
+        QVERIFY(denied.has_value());
+        QVERIFY(denied->value("result").toObject().value("isError").toBool());
+
+        // Search tool finds demo messages cleanly.
+        const auto search = ro.handleMessage({
+            {"jsonrpc", "2.0"},
+            {"id", 4},
+            {"method", "tools/call"},
+            {"params", QJsonObject{
+                {"name", "blue_search_messages"},
+                {"arguments", QJsonObject{{"query", "coffee"}}},
+            }},
+        });
+        QVERIFY(search.has_value());
+        const QString searchText = search->value("result").toObject().value("content").toArray().first().toObject().value("text").toString();
+        QVERIFY(searchText.contains("Maja Lind"));
+
+        // With allowSend=true, blue_send_message IS listed.
+        blue::McpServer rw(db, true, fakeSock);
+        const auto toolsRw = rw.handleMessage({{"jsonrpc", "2.0"}, {"id", 5}, {"method", "tools/list"}});
+        QVERIFY(toolsRw.has_value());
+        const QJsonArray rwArr = toolsRw->value("result").toObject().value("tools").toArray();
+        bool hasSendRw = false;
+        for (const auto &v : rwArr)
+            if (v.toObject().value("name").toString() == "blue_send_message")
+                hasSendRw = true;
+        QVERIFY(hasSendRw);
     }
 
 private:

@@ -1,4 +1,4 @@
-QT += core gui qml quick quickcontrols2 testlib dbus
+QT += core gui qml quick quickcontrols2 testlib dbus network
 CONFIG += c++20 testcase
 TARGET = blue_tests
 TEMPLATE = app
@@ -12,6 +12,8 @@ HEADERS += \
     ../src/avatar.h \
     ../src/backend.h \
     ../src/blueztransport.h \
+    ../src/ipc.h \
+    ../src/mcp.h \
     ../src/models.h \
     ../src/portalfilepicker.h \
     ../src/protocol.h \
@@ -25,6 +27,8 @@ SOURCES += \
     ../src/avatar.cpp \
     ../src/backend.cpp \
     ../src/blueztransport.cpp \
+    ../src/ipc.cpp \
+    ../src/mcp.cpp \
     ../src/models.cpp \
     ../src/portalfilepicker.cpp \
     ../src/protocol.cpp \

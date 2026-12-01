@@ -10,6 +10,7 @@
 #include <QHash>
 #include <QObject>
 #include <QTimer>
+#include <functional>
 #include <memory>
 
 namespace blue {
@@ -75,6 +76,14 @@ public:
     const Store &store() const { return m_store; }
     Transport *transport() const { return m_transport; }
     AvatarManager *avatars() { return &m_avatars; }
+
+    using SendCallback = std::function<void(const QString &outcome, const QString &error, qint64 msgId)>;
+    void sendTextToThread(const QString &threadKey,
+                          const QString &title,
+                          bool isGroup,
+                          const QStringList &recipients,
+                          const QString &body,
+                          SendCallback callback);
 
     QObject *threadsModel() { return &m_threadsModel; }
     QObject *messagesModel() { return &m_messagesModel; }
@@ -247,7 +256,8 @@ private:
     int m_totalUnread = 0;
     int m_contactCount = 0;
 
-    QHash<QString, qint64> m_pendingSends; // requestId -> messageId
+    QHash<QString, qint64> m_pendingSends;
+    QHash<QString, SendCallback> m_sendCallbacks; // requestId -> messageId
     QHash<QString, QString> m_drafts;      // threadKey -> unsent draft text
 };
 

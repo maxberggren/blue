@@ -579,6 +579,46 @@ bool Backend::confirmGroupRoster(const QString &recipientsCsv) {
     return true;
 }
 
+void Backend::sendTextToThread(const QString &threadKey,
+                               const QString &title,
+                               bool isGroup,
+                               const QStringList &recipients,
+                               const QString &body,
+                               SendCallback callback) {
+    const QString text = body.trimmed();
+    if (text.isEmpty() || recipients.isEmpty()) {
+        if (callback)
+            callback(QStringLiteral("failed"), QStringLiteral("Empty message or recipients."), -1);
+        return;
+    }
+    if (!readyToSend()) {
+        if (callback)
+            callback(QStringLiteral("failed"),
+                     diagnostic().isEmpty() ? tr("iPhone Messages (MAP) is not connected.") : diagnostic(), -1);
+        return;
+    }
+
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const QString initialStatus = m_demoMode ? QStringLiteral("sent") : QStringLiteral("sending");
+    const qint64 msgId = m_store.recordOutgoingMessage(
+        threadKey, title, isGroup, recipients, text, now, initialStatus);
+    reloadThreads();
+    if (threadKey == m_activeThreadKey)
+        reloadActiveMessages();
+
+    if (m_demoMode || !m_transport) {
+        if (callback)
+            callback(QStringLiteral("sent"), {}, msgId);
+        return;
+    }
+
+    const QString reqId = QUuid::createUuid().toString(QUuid::Id128);
+    m_pendingSends.insert(reqId, msgId);
+    if (callback)
+        m_sendCallbacks.insert(reqId, std::move(callback));
+    m_transport->sendMessage(reqId, recipients, text);
+}
+
 bool Backend::sendText(const QString &body) {
     const QString text = body.trimmed();
     if (text.isEmpty())
@@ -869,10 +909,13 @@ void Backend::onContactsSynced(const QVector<ContactRecord> &contacts) {
 
 void Backend::onSendFinished(const QString &requestId, const QString &outcome, const QString &error) {
     const qint64 msgId = m_pendingSends.take(requestId);
+    const auto cb = m_sendCallbacks.take(requestId);
     if (msgId > 0) {
         m_store.updateMessageStatus(msgId, outcome);
         reloadActiveMessages();
     }
+    if (cb)
+        cb(outcome, error, msgId);
     if (outcome == "uncertain")
         setNotice(error.isEmpty() ? tr("Delivery uncertain — check Messages on your iPhone before retrying.") : error, 10000);
     else if (outcome == "failed")

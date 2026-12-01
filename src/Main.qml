@@ -55,6 +55,15 @@ ApplicationWindow {
         backend.syncContacts()
     }
 
+    function applyDraft(threadKey, body) {
+        if (threadKey && threadKey.length > 0)
+            backend.selectThread(threadKey)
+        composer.text = body || ""
+        composer.forceActiveFocus()
+        win.raise()
+        win.requestActivate()
+    }
+
     // Save & restore per-thread unsent drafts when switching conversations.
     Connections {
         target: backend

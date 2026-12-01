@@ -2,6 +2,8 @@
 #include "backend.h"
 #include "blueztransport.h"
 #include "iconprovider.h"
+#include "ipc.h"
+#include "mcp.h"
 #include "protocol.h"
 #include "store.h"
 #include "theme.h"
@@ -45,12 +47,14 @@ void usage(FILE *out) {
         "  messages <target> [--json] [--limit N]        Show recent messages in a conversation\n"
         "  send <target> <message...> [--stdin] [--json] [--timeout S]\n"
         "                                                Send a message via your paired iPhone (MAP)\n"
+        "  draft <target> <message...>                   Pre-fill a draft in the running Blue window\n"
         "  read <target>                                 Mark a conversation as read\n"
         "  search <query> [--json] [--limit N]           Search across all stored message bodies\n"
         "  contacts [--json] [--search Q] [--limit N]    List or search synced iPhone contacts\n"
         "  sync [--contacts] [--inbox] [--timeout S] [--json]\n"
         "                                                Sync inbox and/or contacts from iPhone\n"
         "  watch [--json]                                Stream incoming messages live (NDJSON with --json)\n"
+        "  mcp [--allow-send]                            Run an MCP (Model Context Protocol) JSON-RPC stdio server\n"
         "  screenshot <out.png> [--live-theme] [--setup] [--new-chat] [--help-overlay] [--lang CODE] [--size WxH]\n"
         "                                                Render the window offscreen with demo data\n"
         "  skill install                                 Install the Blue agent skill to ~/.agents/skills/blue/\n"
@@ -126,133 +130,7 @@ QString fmtTime(qint64 epochMs) {
     return dt.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
 }
 
-struct ResolvedTarget {
-    QString threadKey;
-    QString title;
-    QStringList recipients;
-    bool isGroup = false;
-    bool isNewDirect = false;
-    QString error;
-    QStringList ambiguousCandidates;
-};
-
-ResolvedTarget resolveTarget(const blue::Store &store, const QString &rawTarget, bool allowNewContact) {
-    ResolvedTarget res;
-    const QString target = rawTarget.trimmed();
-    if (target.isEmpty()) {
-        res.error = QStringLiteral("Missing conversation target.");
-        return res;
-    }
-
-    // 1. Exact threadKey match.
-    if (const auto t = store.getThread(target)) {
-        res.threadKey = t->threadKey;
-        res.title = t->title;
-        res.recipients = t->replyAddresses;
-        res.isGroup = t->isGroup;
-        return res;
-    }
-
-    // 2. Phone number or email address.
-    const bool looksLikeAddr = target.contains('@') ||
-                               (target.size() >= 6 &&
-                                (target[0] == '+' || target[0].isDigit()) &&
-                                !blue::normalizeAddress(target).isEmpty());
-    if (looksLikeAddr) {
-        const QString norm = blue::normalizeAddress(target);
-        QString title;
-        const QString key = store.resolveDirectThreadKey(norm, &title);
-        if (const auto t = store.getThread(key)) {
-            res.threadKey = t->threadKey;
-            res.title = t->title;
-            res.recipients = t->replyAddresses.isEmpty() ? QStringList{norm} : t->replyAddresses;
-            res.isGroup = t->isGroup;
-            return res;
-        }
-        if (allowNewContact) {
-            res.threadKey = key;
-            res.title = title.isEmpty() ? norm : title;
-            res.recipients = {norm};
-            res.isNewDirect = true;
-            return res;
-        }
-        res.error = QStringLiteral("No existing conversation for '%1'.").arg(target);
-        return res;
-    }
-
-    // 3. Match against existing thread titles (exact case-insensitive first, then substring).
-    const auto threads = store.listThreads();
-    QVector<blue::StoredThread> exactThreads;
-    QVector<blue::StoredThread> partialThreads;
-    for (const auto &t : threads) {
-        if (t.title.compare(target, Qt::CaseInsensitive) == 0)
-            exactThreads.append(t);
-        else if (t.title.contains(target, Qt::CaseInsensitive))
-            partialThreads.append(t);
-    }
-    const auto &threadMatches = !exactThreads.isEmpty() ? exactThreads : partialThreads;
-    if (threadMatches.size() == 1) {
-        const auto &t = threadMatches.first();
-        res.threadKey = t.threadKey;
-        res.title = t.title;
-        res.recipients = t.replyAddresses;
-        res.isGroup = t.isGroup;
-        return res;
-    }
-    if (threadMatches.size() > 1) {
-        res.error = QStringLiteral("Ambiguous conversation '%1'. Be more specific or use a thread key:").arg(target);
-        for (const auto &t : threadMatches)
-            res.ambiguousCandidates.append(QStringLiteral("%1 (%2)").arg(t.title, t.threadKey));
-        return res;
-    }
-
-    // 4. Fall back to synced contacts if creating a new conversation is allowed.
-    if (allowNewContact) {
-        const auto contacts = store.listContacts(target);
-        QVector<blue::StoredContact> exactContacts;
-        QVector<blue::StoredContact> partialContacts;
-        for (const auto &c : contacts) {
-            if (c.endpoints.isEmpty())
-                continue;
-            if (c.displayName.compare(target, Qt::CaseInsensitive) == 0)
-                exactContacts.append(c);
-            else if (c.displayName.contains(target, Qt::CaseInsensitive))
-                partialContacts.append(c);
-        }
-        const auto &contactMatches = !exactContacts.isEmpty() ? exactContacts : partialContacts;
-        if (contactMatches.size() == 1) {
-            const auto &c = contactMatches.first();
-            QString addr;
-            for (const auto &ep : c.endpoints) {
-                if (ep.kind == QStringLiteral("phone")) {
-                    addr = ep.normalized;
-                    break;
-                }
-            }
-            if (addr.isEmpty())
-                addr = c.endpoints.first().normalized;
-            QString title;
-            res.threadKey = store.resolveDirectThreadKey(addr, &title);
-            res.title = title.isEmpty() ? c.displayName : title;
-            res.recipients = {addr};
-            res.isNewDirect = true;
-            return res;
-        }
-        if (contactMatches.size() > 1) {
-            res.error = QStringLiteral("Ambiguous contact '%1'. Be more specific or use a phone number:").arg(target);
-            for (const auto &c : contactMatches) {
-                const QString ep = c.endpoints.isEmpty() ? QString() : c.endpoints.first().rawAddress;
-                res.ambiguousCandidates.append(QStringLiteral("%1 (%2)").arg(c.displayName, ep));
-            }
-            return res;
-        }
-    }
-
-    res.error = QStringLiteral("Could not find conversation or contact matching '%1'.").arg(target);
-    return res;
-}
-
-void printTargetError(const ResolvedTarget &res, bool json) {
+void printTargetError(const blue::ResolvedTarget &res, bool json) {
     if (json) {
         QJsonObject o;
         o["ok"] = false;
@@ -333,7 +211,7 @@ int cmdMessages(int argc, char **argv) {
 
     blue::Store store;
     store.open(defaultDbPath());
-    const ResolvedTarget target = resolveTarget(store, args.first(), false);
+    const blue::ResolvedTarget target = blue::resolveTarget(store, args.first(), false);
     if (!target.error.isEmpty()) {
         printTargetError(target, json);
         return 1;
@@ -474,7 +352,7 @@ int cmdRead(int argc, char **argv) {
 
     blue::Store store;
     store.open(defaultDbPath());
-    const ResolvedTarget target = resolveTarget(store, args.first(), false);
+    const blue::ResolvedTarget target = blue::resolveTarget(store, args.first(), false);
     if (!target.error.isEmpty()) {
         printTargetError(target, false);
         return 1;
@@ -491,6 +369,24 @@ int cmdRead(int argc, char **argv) {
 int cmdStatus(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     app.setApplicationName("blue");
+    const bool json = hasFlag(argc, argv, "--json");
+
+    // Fast path: query running Blue GUI over local IPC socket (<5ms, zero extra D-Bus).
+    if (const auto reply = blue::ipcRequest({{"op", "status"}}, 2000)) {
+        if (json) {
+            std::fputs(QJsonDocument(*reply).toJson(QJsonDocument::Indented).constData(), stdout);
+        } else {
+            std::fprintf(stdout, "%s\n", reply->value("statusSummary").toString().toUtf8().constData());
+            const QString diag = reply->value("diagnostic").toString();
+            if (!diag.isEmpty())
+                std::fprintf(stdout, "%s\n", diag.toUtf8().constData());
+            std::fprintf(stdout, "Unread: %d  ·  Contacts: %d\n",
+                         reply->value("unreadCount").toInt(),
+                         reply->value("contactCount").toInt());
+        }
+        return 0;
+    }
+
     blue::Backend backend;
     backend.start();
 
@@ -498,7 +394,6 @@ int cmdStatus(int argc, char **argv) {
     QTimer::singleShot(450, &loop, &QEventLoop::quit);
     loop.exec();
 
-    const bool json = hasFlag(argc, argv, "--json");
     if (json) {
         QJsonObject o;
         o["bluetoothAvailable"] = backend.bluetoothAvailable();
@@ -563,11 +458,24 @@ int cmdSend(int argc, char **argv) {
     if (body.isEmpty())
         return fail(QStringLiteral("Message body is empty."));
 
+    // Fast path: if Blue GUI is running, route send through its active MAP session!
+    if (const auto reply = blue::ipcRequest({{"op", "send"}, {"target", targetArg}, {"body", body}}, timeoutSec * 1000)) {
+        const bool ok = reply->value(QStringLiteral("ok")).toBool();
+        if (json) {
+            std::fputs(QJsonDocument(*reply).toJson(QJsonDocument::Indented).constData(), stdout);
+        } else if (ok) {
+            std::fprintf(stdout, "Sent to %s\n", reply->value(QStringLiteral("title")).toString().toUtf8().constData());
+        } else {
+            std::fprintf(stderr, "blue: %s\n", reply->value(QStringLiteral("error")).toString().toUtf8().constData());
+        }
+        return ok ? 0 : 1;
+    }
+
     blue::Store store;
     if (!store.open(defaultDbPath()))
         return fail(QStringLiteral("Could not open local database."));
 
-    const ResolvedTarget target = resolveTarget(store, targetArg, true);
+    const blue::ResolvedTarget target = blue::resolveTarget(store, targetArg, true);
     if (!target.error.isEmpty()) {
         printTargetError(target, json);
         return 1;
@@ -780,6 +688,37 @@ int cmdWatch(int argc, char **argv) {
     return app.exec();
 }
 
+int cmdDraft(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    app.setApplicationName("blue");
+    const QStringList args = positionalArgs(argc, argv, 2);
+    if (args.size() < 2) {
+        std::fprintf(stderr, "Usage: blue draft <target> <message...>\n");
+        return 1;
+    }
+    const QString targetArg = args.first();
+    const QString body = args.mid(1).join(QLatin1Char(' ')).trimmed();
+    const auto reply = blue::ipcRequest({{"op", "draft"}, {"target", targetArg}, {"body", body}}, 5000);
+    if (!reply) {
+        std::fprintf(stderr, "blue: Blue desktop window is not running — open Blue first to stage a draft.\n");
+        return 1;
+    }
+    if (!reply->value(QStringLiteral("ok")).toBool()) {
+        std::fprintf(stderr, "blue: %s\n", reply->value(QStringLiteral("error")).toString().toUtf8().constData());
+        return 1;
+    }
+    std::fprintf(stdout, "Drafted for %s\n", reply->value(QStringLiteral("title")).toString().toUtf8().constData());
+    return 0;
+}
+
+int cmdMcp(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    app.setApplicationName("blue");
+    const bool allowSend = hasFlag(argc, argv, "--allow-send");
+    blue::McpServer server(defaultDbPath(), allowSend);
+    return server.runStdio();
+}
+
 int cmdSkillInstall() {
     const QString dirPath = QDir::homePath() + "/.agents/skills/blue";
     QDir().mkpath(dirPath);
@@ -797,11 +736,13 @@ int cmdSkillInstall() {
             "- `blue threads [--json] [--search Q] [--unread] [--limit N]` — list conversations\n"
             "- `blue messages <target> [--json] [--limit N]` — read recent messages in a conversation (target: name, phone/email, or threadKey)\n"
             "- `blue send <target> <message...> [--stdin] [--json]` — send an iMessage/SMS/RCS via paired iPhone\n"
+            "- `blue draft <target> <message...>` — pre-fill a draft in the running Blue window\n"
             "- `blue read <target>` — mark a conversation as read\n"
             "- `blue search <query> [--json] [--limit N]` — search message bodies across all conversations\n"
             "- `blue contacts [--json] [--search Q] [--limit N]` — list or search synced iPhone contacts\n"
             "- `blue sync [--contacts] [--inbox] [--json]` — sync inbox and/or contacts over Bluetooth\n"
             "- `blue watch [--json]` — stream live incoming messages (NDJSON with `--json`)\n"
+            "- `blue mcp [--allow-send]` — run an MCP JSON-RPC stdio server for local AI agents\n"
             "- `blue open` — launch the desktop messaging client\n");
     f.close();
     std::fprintf(stdout, "Installed skill to %s/SKILL.md\n", dirPath.toUtf8().constData());
@@ -894,6 +835,8 @@ int main(int argc, char *argv[]) {
             return cmdMessages(argc, argv);
         if (std::strcmp(cmd, "send") == 0)
             return cmdSend(argc, argv);
+        if (std::strcmp(cmd, "draft") == 0)
+            return cmdDraft(argc, argv);
         if (std::strcmp(cmd, "read") == 0)
             return cmdRead(argc, argv);
         if (std::strcmp(cmd, "search") == 0)
@@ -904,6 +847,8 @@ int main(int argc, char *argv[]) {
             return cmdSync(argc, argv);
         if (std::strcmp(cmd, "watch") == 0)
             return cmdWatch(argc, argv);
+        if (std::strcmp(cmd, "mcp") == 0)
+            return cmdMcp(argc, argv);
         if (std::strcmp(cmd, "screenshot") == 0)
             return cmdScreenshot(argc, argv);
         if (std::strcmp(cmd, "skill") == 0 && argc >= 3 && std::strcmp(argv[2], "install") == 0)
@@ -945,6 +890,18 @@ int main(int argc, char *argv[]) {
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+
+    blue::IpcServer ipcServer(&backend);
+    if (!demo) {
+        QObject *rootObj = engine.rootObjects().first();
+        QObject::connect(&ipcServer, &blue::IpcServer::draftRequested, rootObj,
+                         [rootObj](const QString &key, const QString &body) {
+                             QMetaObject::invokeMethod(rootObj, "applyDraft",
+                                                       Q_ARG(QVariant, key),
+                                                       Q_ARG(QVariant, body));
+                         });
+        ipcServer.start();
+    }
 
     return app.exec();
 }

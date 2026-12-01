@@ -112,6 +112,7 @@ private:
     void scheduleDeviceListRebuild();
     void rebuildDeviceList();
     void ensureProfiles();
+    void attemptClassicReconnect();
     void openMapSession();
     void closeMapSession();
     void openPbapSession();
@@ -180,6 +181,9 @@ private:
     bool m_leConnected = false;
     bool m_leDialAttempted = false;
     bool m_leDialInFlight = false;
+    bool m_classicDialInFlight = false;
+    int m_classicBackoffMs = 5000;
+    qint64 m_nextClassicDialMs = 0;
     bool m_ancsAdvRegistered = false;
     bool m_ancsAdvRegistering = false;
     QString m_ancsAdvPath;

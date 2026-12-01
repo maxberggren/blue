@@ -562,8 +562,51 @@ void BluezTransport::onReconnectTick() {
         return;
     if (!m_status.obexAvailable)
         checkObexAvailability();
-    if (!m_status.targetAddress.isEmpty())
-        ensureProfiles();
+    if (m_status.targetAddress.isEmpty())
+        return;
+    if (!m_status.classicConnected) {
+        attemptClassicReconnect();
+        return;
+    }
+    ensureProfiles();
+}
+
+void BluezTransport::attemptClassicReconnect() {
+    if (!m_started || !m_status.bluetoothAvailable || !m_status.adapterPowered ||
+        m_status.targetAddress.isEmpty() || m_status.classicConnected || m_classicDialInFlight) {
+        return;
+    }
+    const QString targetPath = devicePathForAddress(m_status.targetAddress);
+    if (targetPath.isEmpty() || !m_deviceByPath.value(targetPath).paired)
+        return;
+
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (nowMs < m_nextClassicDialMs)
+        return;
+
+    m_classicDialInFlight = true;
+    auto sys = QDBusConnection::systemBus();
+    QDBusMessage pref = QDBusMessage::createMethodCall(kBluezService, targetPath, kPropertiesIface, "Set");
+    pref << QStringLiteral("org.bluez.Device1") << QStringLiteral("PreferredBearer")
+         << QVariant::fromValue(QDBusVariant(QStringLiteral("bredr")));
+    sys.asyncCall(pref);
+
+    QDBusMessage call = QDBusMessage::createMethodCall(kBluezService, targetPath, "org.bluez.Device1", "Connect");
+    auto *watcher = new QDBusPendingCallWatcher(sys.asyncCall(call, 15000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        m_classicDialInFlight = false;
+        QDBusPendingReply<> reply = *watcher;
+        if (reply.isError()) {
+            // Exponential backoff (5s -> 10s -> 20s -> 40s -> 60s) avoids flapping while away.
+            m_nextClassicDialMs = QDateTime::currentMSecsSinceEpoch() + m_classicBackoffMs;
+            m_classicBackoffMs = qMin(m_classicBackoffMs * 2, 60000);
+            return;
+        }
+        m_classicBackoffMs = 5000;
+        m_nextClassicDialMs = 0;
+        refreshDevices();
+    });
 }
 
 void BluezTransport::ensureProfiles() {
@@ -723,6 +766,12 @@ void BluezTransport::closePbapSession() {
 }
 
 void BluezTransport::syncInbox() {
+    if (!m_status.classicConnected) {
+        m_classicBackoffMs = 5000;
+        m_nextClassicDialMs = 0;
+        attemptClassicReconnect();
+        return;
+    }
     if (!m_status.mapConnected) {
         ensureProfiles();
         return;
@@ -1390,8 +1439,12 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
                 closePbapSession();
                 unregisterAncsAdvertisement();
                 m_leDialAttempted = false;
+                m_classicBackoffMs = 5000;
+                m_nextClassicDialMs = QDateTime::currentMSecsSinceEpoch() + 5000;
             } else if (info.connected && !wasConnected) {
                 m_leDialAttempted = false;
+                m_classicBackoffMs = 5000;
+                m_nextClassicDialMs = 0;
                 ensureProfiles();
             }
             updateDiagnostic();
@@ -1412,6 +1465,11 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
             const bool wasLe = m_leConnected;
             m_leConnected = changed.value("Connected").toBool();
             if (m_leConnected && !wasLe) {
+                // If LE returned first when walking back in range, reset Classic backoff and dial immediately.
+                m_classicBackoffMs = 5000;
+                m_nextClassicDialMs = 0;
+                if (!m_status.classicConnected)
+                    attemptClassicReconnect();
                 QTimer::singleShot(600, this, &BluezTransport::refreshDevices);
             } else if (!m_leConnected && wasLe) {
                 m_ancsNotifSubscribed = false;

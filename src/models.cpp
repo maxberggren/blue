@@ -61,6 +61,110 @@ QString withEmojiPresentation(const QString &text) {
     return out.isNull() ? text : out;
 }
 
+namespace {
+bool isEmojiCodepoint(char32_t cp) {
+    if ((cp >= 0x1F000 && cp <= 0x1FAFF) ||
+        (cp >= 0x2600 && cp <= 0x27BF) ||
+        (cp >= 0x231A && cp <= 0x23FF) ||
+        (cp >= 0x2B05 && cp <= 0x2B55) ||
+        (cp >= 0x25AA && cp <= 0x25FE) ||
+        (cp >= 0x2194 && cp <= 0x21AA)) {
+        return true;
+    }
+    switch (cp) {
+    case 0x00A9:
+    case 0x00AE:
+    case 0x203C:
+    case 0x2049:
+    case 0x2122:
+    case 0x2139:
+    case 0x24C2:
+    case 0x3030:
+    case 0x303D:
+    case 0x3297:
+    case 0x3299:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool isRegionalIndicator(char32_t cp) {
+    return cp >= 0x1F1E6 && cp <= 0x1F1FF;
+}
+
+bool isSkinToneModifier(char32_t cp) {
+    return cp >= 0x1F3FB && cp <= 0x1F3FF;
+}
+
+bool isKeycapBase(char32_t cp) {
+    return (cp >= U'0' && cp <= U'9') || cp == U'#' || cp == U'*';
+}
+} // namespace
+
+bool isEmojiOnlyMessage(const QString &text) {
+    const QList<uint> cps = text.toUcs4();
+    int emojiCount = 0;
+    const qsizetype n = cps.size();
+    qsizetype i = 0;
+
+    while (i < n) {
+        const char32_t cp = cps[i];
+        if (QChar::isSpace(cp)) {
+            ++i;
+            continue;
+        }
+        // Keycap sequence: [0-9#*] + optional FE0F + 20E3.
+        if (isKeycapBase(cp)) {
+            qsizetype j = i + 1;
+            if (j < n && cps[j] == 0xFE0F)
+                ++j;
+            if (j < n && cps[j] == 0x20E3) {
+                ++emojiCount;
+                if (emojiCount > 3)
+                    return false;
+                i = j + 1;
+                continue;
+            }
+            return false;
+        }
+        // Regional indicator flag pair (e.g. 🇸🇪).
+        if (isRegionalIndicator(cp)) {
+            if (i + 1 >= n || !isRegionalIndicator(cps[i + 1]))
+                return false;
+            ++emojiCount;
+            if (emojiCount > 3)
+                return false;
+            i += 2;
+            continue;
+        }
+        if (!isEmojiCodepoint(cp))
+            return false;
+
+        // Consume one emoji cluster (base + variation selector / skin tone / tags / ZWJ chains).
+        ++emojiCount;
+        if (emojiCount > 3)
+            return false;
+        ++i;
+        while (i < n) {
+            const char32_t mod = cps[i];
+            if (mod == 0xFE0F || isSkinToneModifier(mod) || (mod >= 0xE0020 && mod <= 0xE007F)) {
+                ++i;
+                continue;
+            }
+            if (mod == 0x200D) {
+                // ZWJ joins the following emoji into this same cluster.
+                if (i + 1 >= n || !isEmojiCodepoint(cps[i + 1]))
+                    return false;
+                i += 2;
+                continue;
+            }
+            break;
+        }
+    }
+    return emojiCount >= 1 && emojiCount <= 3;
+}
+
 QString shortLinkLabel(const QString &url, int maxChars) {
     const QUrl u = QUrl::fromUserInput(url);
     QString host = u.host();
@@ -254,8 +358,10 @@ void MessageListModel::recomputeMeta(int fromRow) {
     const int n = m_messages.size();
     m_meta.resize(n);
     const int start = qMax(0, fromRow);
-    for (int i = start; i < n; ++i)
+    for (int i = start; i < n; ++i) {
         m_meta[i].date = QDateTime::fromMSecsSinceEpoch(m_messages[i].timestampMs).date();
+        m_meta[i].emojiOnly = isEmojiOnlyMessage(m_messages[i].body);
+    }
 
     auto sameCluster = [&](int a, int b) {
         const StoredMessage &ma = m_messages[a];
@@ -309,6 +415,7 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const {
     case GroupedWithNextRole: return meta.withNext;
     case ShowTimestampRole:
         return !meta.withNext || (m.direction == "out" && m.status != "sent");
+    case EmojiOnlyRole: return meta.emojiOnly;
     default: return {};
     }
 }
@@ -329,6 +436,7 @@ QHash<int, QByteArray> MessageListModel::roleNames() const {
         {GroupedWithPrevRole, "groupedWithPrev"},
         {GroupedWithNextRole, "groupedWithNext"},
         {ShowTimestampRole, "showTimestamp"},
+        {EmojiOnlyRole, "emojiOnly"},
     };
 }
 
@@ -350,6 +458,7 @@ void MessageListModel::setMessages(QVector<StoredMessage> messages, bool isGroup
                     m_messages[i].body != messages[i].body ||
                     m_messages[i].senderName != messages[i].senderName) {
                     m_messages[i] = messages[i];
+                    m_meta[i].emojiOnly = isEmojiOnlyMessage(m_messages[i].body);
                     const QModelIndex idx = index(oldCount - 1 - i);
                     emit dataChanged(idx, idx);
                 }

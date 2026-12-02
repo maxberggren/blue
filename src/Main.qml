@@ -1978,21 +1978,22 @@ ApplicationWindow {
 
                                                 Rectangle {
                                                     id: bubbleRect
+                                                    readonly property bool bigEmoji: emojiOnly
                                                     readonly property real maxBubbleW: Math.max(110, Math.min(Math.min(bubbleBlock.settledPaneWidth * 0.70, 520), bubbleBlock.settledPaneWidth - 36 - (outgoing ? 92 : 0)))
-                                                    implicitWidth: Math.min(maxBubbleW, msgText.implicitWidth + 24)
-                                                    implicitHeight: msgText.implicitHeight + 16
-                                                    radius: theme.radius
-                                                    color: outgoing ? theme.accent : theme.surface
-                                                    border.color: outgoing ? "transparent" : theme.borderSubtle
-                                                    border.width: outgoing ? 0 : 1
+                                                    implicitWidth: Math.min(maxBubbleW, msgText.implicitWidth + (bigEmoji ? 6 : 24))
+                                                    implicitHeight: msgText.implicitHeight + (bigEmoji ? 4 : 16)
+                                                    radius: bigEmoji ? 0 : theme.radius
+                                                    color: bigEmoji ? "transparent" : (outgoing ? theme.accent : theme.surface)
+                                                    border.color: (bigEmoji || outgoing) ? "transparent" : theme.borderSubtle
+                                                    border.width: (bigEmoji || outgoing) ? 0 : 1
 
                                                     TextEdit {
                                                         id: msgText
                                                         anchors.fill: parent
-                                                        anchors.leftMargin: 12
-                                                        anchors.rightMargin: 12
-                                                        anchors.topMargin: 8
-                                                        anchors.bottomMargin: 8
+                                                        anchors.leftMargin: bubbleRect.bigEmoji ? 3 : 12
+                                                        anchors.rightMargin: bubbleRect.bigEmoji ? 3 : 12
+                                                        anchors.topMargin: bubbleRect.bigEmoji ? 2 : 8
+                                                        anchors.bottomMargin: bubbleRect.bigEmoji ? 2 : 8
                                                         readOnly: true
                                                         selectByMouse: true
                                                         wrapMode: TextEdit.Wrap
@@ -2005,13 +2006,13 @@ ApplicationWindow {
                                                         readonly property bool hasLinks: richBody.length > 0
                                                         textFormat: hasLinks ? TextEdit.RichText : TextEdit.PlainText
                                                         text: hasLinks ? richBody : body
-                                                        color: outgoing ? theme.accentForeground : theme.textPrimary
-                                                        selectionColor: outgoing ? "#33000000" : theme.accent
+                                                        color: (!bubbleRect.bigEmoji && outgoing) ? theme.accentForeground : theme.textPrimary
+                                                        selectionColor: (!bubbleRect.bigEmoji && outgoing) ? "#33000000" : theme.accent
                                                         selectedTextColor: theme.accentForeground
                                                         // Losing focus drops a selection; keep a cross-message one.
                                                         onActiveFocusChanged: if (!activeFocus && msgRow.crossRange) Qt.callLater(msgRow.applyCross)
                                                         font.family: theme.fontFamily
-                                                        font.pixelSize: 14
+                                                        font.pixelSize: bubbleRect.bigEmoji ? 40 : 14
                                                     }
 
                                                     MouseArea {

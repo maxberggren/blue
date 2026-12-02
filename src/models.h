@@ -55,6 +55,9 @@ ClipboardTranscript formatTranscript(const QVector<StoredMessage> &messages, boo
 // here too, by adding the emoji variation selector where the sender left
 // it out. Explicit text-style symbols (U+FE0E) are left alone.
 QString withEmojiPresentation(const QString &text);
+// True when text contains only 1–3 emojis (plus optional whitespace), so we
+// render them large and bubble-free like iMessage on iPhone.
+bool isEmojiOnlyMessage(const QString &text);
 
 // Turns web links in a message into short, clickable rich-text links
 // (link icon + "host/path…", like Slack). Returns an empty string when the
@@ -85,6 +88,7 @@ public:
         GroupedWithPrevRole,
         GroupedWithNextRole,
         ShowTimestampRole,
+        EmojiOnlyRole,
     };
 
     explicit MessageListModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
@@ -106,6 +110,7 @@ private:
         bool withPrev = false;
         bool withNext = false;
         bool showDateSeparator = false;
+        bool emojiOnly = false;
     };
     void recomputeMeta(int fromRow = 0);
 

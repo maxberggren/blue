@@ -355,6 +355,22 @@ private slots:
         QCOMPARE(blue::withEmojiPresentation(QString::fromUtf8("© 2026 → åäö 🚀")), QString::fromUtf8("© 2026 → åäö 🚀"));
     }
 
+    void emojiOnlyMessagesRenderLarge() {
+        // 1–3 emojis (with optional spaces, ZWJ chains, skin tones, flags, keycaps) → big.
+        QVERIFY(blue::isEmojiOnlyMessage(QString::fromUtf8("😂")));
+        QVERIFY(blue::isEmojiOnlyMessage(QString::fromUtf8("😂🫠")));
+        QVERIFY(blue::isEmojiOnlyMessage(QString::fromUtf8("❤️ 🔥 🎉")));
+        QVERIFY(blue::isEmojiOnlyMessage(QString::fromUtf8("👨‍👩‍👧‍👦")));
+        QVERIFY(blue::isEmojiOnlyMessage(QString::fromUtf8("🇸🇪👍🏽1️⃣")));
+        // 4+ emojis, empty/whitespace, or any non-emoji text → normal bubble.
+        QVERIFY(!blue::isEmojiOnlyMessage(QString::fromUtf8("😂😂🤣🤣")));
+        QVERIFY(!blue::isEmojiOnlyMessage(QString::fromUtf8("")));
+        QVERIFY(!blue::isEmojiOnlyMessage(QString::fromUtf8("   ")));
+        QVERIFY(!blue::isEmojiOnlyMessage(QString::fromUtf8("Ja mot 140")));
+        QVERIFY(!blue::isEmojiOnlyMessage(QString::fromUtf8("Aha! Då vet jag 😊")));
+        QVERIFY(!blue::isEmojiOnlyMessage(QString::fromUtf8("123")));
+    }
+
     void linksBecomeShortClickableLabels() {
         QCOMPARE(blue::shortLinkLabel("https://www.kappahl.com/sv-se/barn/tomtedrakter--luciaklader/884965"),
                  QString("kappahl.com/sv-se/barn/tomtedrakter--luci\u2026"));

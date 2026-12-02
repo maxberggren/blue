@@ -1,10 +1,11 @@
 pkgname=blue-messages
-pkgver=0.2.14
+pkgver=0.2.15
 pkgrel=1
 pkgdesc='iMessage, SMS and RCS from your iPhone over Bluetooth'
 arch=('x86_64' 'aarch64')
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'bluez' 'bluez-obex' 'sqlite')
+optdepends=('noto-fonts-emoji: colour emoji in messages')
 makedepends=('gcc' 'make')
 source=()
 sha256sums=()

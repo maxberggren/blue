@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QImage>
@@ -40,6 +41,18 @@
 #include <cstring>
 
 namespace {
+
+// Draw emoji with a colour emoji font even when the UI font has its own
+// black-and-white glyph for the symbol (☀️, ❤️ …).
+void useColorEmojiFont() {
+    const QStringList families = QFontDatabase::families();
+    QStringList emoji;
+    for (const char *name : {"Noto Color Emoji", "Twemoji", "JoyPixels", "Apple Color Emoji", "Segoe UI Emoji", "OpenMoji Color"})
+        if (families.contains(QLatin1String(name)))
+            emoji << QLatin1String(name);
+    if (!emoji.isEmpty())
+        QFontDatabase::setApplicationEmojiFontFamilies(emoji);
+}
 
 // Hyprland only focuses another app's window on request; ask it directly
 // (same as `hyprctl dispatch focuswindow pid:N`, without needing hyprctl).
@@ -880,6 +893,7 @@ int cmdScreenshot(int argc, char **argv) {
     const QString outPath = QString::fromLocal8Bit(argv[2]);
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication app(argc, argv);
+    useColorEmojiFont();
     app.setApplicationName("blue");
     app.setDesktopFileName("blue-messages");
     QQuickStyle::setStyle("Material");
@@ -1018,8 +1032,9 @@ int main(int argc, char *argv[]) {
     }
 
     QGuiApplication app(argc, argv);
+    useColorEmojiFont();
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.2.14");
+    app.setApplicationVersion("0.2.15");
     // The Wayland app_id must match the installed .desktop file for the dock icon.
     app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
                                ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue-messages"));

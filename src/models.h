@@ -51,6 +51,11 @@ struct ClipboardTranscript {
 ClipboardTranscript formatTranscript(const QVector<StoredMessage> &messages, bool isGroup,
                                      const QString &directName, const QString &meLabel);
 
+// Shows symbols that iPhone draws as colour emoji (❤ ☀ ☺ ✌ …) as emoji
+// here too, by adding the emoji variation selector where the sender left
+// it out. Explicit text-style symbols (U+FE0E) are left alone.
+QString withEmojiPresentation(const QString &text);
+
 // Turns web links in a message into short, clickable rich-text links
 // (link icon + "host/path…", like Slack). Returns an empty string when the
 // text has no links, so plain messages stay plain text.

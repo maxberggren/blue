@@ -257,7 +257,7 @@ QString Backend::statusSummary() const {
 }
 
 QString Backend::activeThreadTitle() const {
-    return m_activeThread ? m_activeThread->title : QString();
+    return m_activeThread ? withEmojiPresentation(m_activeThread->title) : QString();
 }
 
 QString Backend::activeThreadInitials() const {

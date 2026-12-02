@@ -39,6 +39,28 @@ QString escapeText(const QString &text) {
 }
 } // namespace
 
+QString withEmojiPresentation(const QString &text) {
+    // Symbols whose default is text style but that iOS shows as emoji.
+    static const QString symbols = QStringLiteral(
+        "\u2764\u2763\u2665\u2660\u2663\u2666\u2600\u2601\u2602\u2603\u263A\u2639\u270C\u261D\u270D"
+        "\u2714\u2716\u2744\u2708\u260E\u2709\u270F\u267B\u26A0\u2618\u2622\u2623\u262E\u262F"
+        "\u2620\u2640\u2642\u26A7\u2728");
+    QString out;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const QChar c = text.at(i);
+        if (out.isNull() && symbols.contains(c))
+            out = text.left(i);
+        if (!out.isNull())
+            out += c;
+        if (symbols.contains(c)) {
+            const QChar next = i + 1 < text.size() ? text.at(i + 1) : QChar();
+            if (next != QChar(0xFE0F) && next != QChar(0xFE0E))
+                out += QChar(0xFE0F);
+        }
+    }
+    return out.isNull() ? text : out;
+}
+
 QString shortLinkLabel(const QString &url, int maxChars) {
     const QUrl u = QUrl::fromUserInput(url);
     QString host = u.host();
@@ -109,9 +131,9 @@ QVariant ThreadListModel::data(const QModelIndex &index, int role) const {
     const StoredThread &t = m_threads[index.row()];
     switch (role) {
     case ThreadKeyRole: return t.threadKey;
-    case TitleRole: return t.title;
+    case TitleRole: return withEmojiPresentation(t.title);
     case SubtitleRole: return t.subtitle;
-    case PreviewRole: return t.lastPreview;
+    case PreviewRole: return withEmojiPresentation(t.lastPreview);
     case TimestampMsRole: return t.lastMessageMs;
     case UnreadCountRole: return t.unreadCount;
     case IsGroupRole: return t.isGroup;
@@ -248,8 +270,8 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const {
     case IdRole: return m.id;
     case DirectionRole: return m.direction;
     case SenderAddressRole: return m.senderAddress;
-    case SenderNameRole: return m.senderName.isEmpty() ? m.senderAddress : m.senderName;
-    case BodyRole: return m.body;
+    case SenderNameRole: return withEmojiPresentation(m.senderName.isEmpty() ? m.senderAddress : m.senderName);
+    case BodyRole: return withEmojiPresentation(m.body);
     case TimestampMsRole: return m.timestampMs;
     case ReadRole: return m.read;
     case StatusRole: return m.status;

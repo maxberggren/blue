@@ -346,6 +346,15 @@ private slots:
         QVERIFY(!store.getThread(key)->customTitle);
     }
 
+    void symbolsShowAsEmojiLikeOnIphone() {
+        const QString vs16(QChar(0xFE0F)), vs15(QChar(0xFE0E));
+        const QString heart(QChar(0x2764));
+        QCOMPARE(blue::withEmojiPresentation("Djuret " + heart), QString("Djuret " + heart + vs16));
+        QCOMPARE(blue::withEmojiPresentation(heart + vs16), QString(heart + vs16));   // already emoji
+        QCOMPARE(blue::withEmojiPresentation(heart + vs15), QString(heart + vs15));   // sender wants text
+        QCOMPARE(blue::withEmojiPresentation(QString::fromUtf8("© 2026 → åäö 🚀")), QString::fromUtf8("© 2026 → åäö 🚀"));
+    }
+
     void linksBecomeShortClickableLabels() {
         QCOMPARE(blue::shortLinkLabel("https://www.kappahl.com/sv-se/barn/tomtedrakter--luciaklader/884965"),
                  QString("kappahl.com/sv-se/barn/tomtedrakter--luci\u2026"));

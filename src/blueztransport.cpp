@@ -1,4 +1,5 @@
 #include "blueztransport.h"
+#include "models.h"
 #include "platform.h"
 
 #include <QGuiApplication>
@@ -1845,8 +1846,8 @@ void BluezTransport::showDesktopNotification(const QString &title, const QString
     msg << QStringLiteral("Blue")
         << quint32(0)
         << (iconPath.isEmpty() ? desktopEntry : iconPath)
-        << title
-        << body
+        << withEmojiPresentation(title)
+        << withEmojiPresentation(body)
         << actions
         << hints
         << qint32(5000);

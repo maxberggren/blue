@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.15" date="2026-12-02">
+      <description><p>Emoji show in colour everywhere, including hearts and other symbols iPhone draws as emoji.</p></description>
+    </release>
     <release version="0.2.14" date="2026-12-02">
       <description><p>The conversation name shows a text cursor, and its pencil a hand, when you point at them.</p></description>
     </release>

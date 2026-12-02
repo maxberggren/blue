@@ -9,6 +9,7 @@
 #include <QDBusServiceWatcher>
 #include <QHash>
 #include <QQueue>
+#include <QSet>
 #include <QTimer>
 #include <QVariantMap>
 
@@ -123,11 +124,13 @@ private:
     void closePbapSession();
     void runNextSend();
     void finishActiveSend(const QString &outcome, const QString &error);
-    void startInboxBackfill();
+    void startInboxBackfill(bool catchup = false);
     void stepInboxFolders(int stepIndex);
     void listInboxMessages();
+    void scheduleCatchupBackfill(int delayMs);
+    void failQueuedSends(const QString &error);
     void handleMapMessageProperties(const QString &objPath, const QVariantMap &props, bool fromBackfill);
-    void fetchFullBMessage(const QString &objPath, const IncomingMessage &fallback);
+    void fetchFullBMessage(const QString &objPath, const IncomingMessage &fallback, int attempt = 0);
     void startPbapSelect();
     void startPbapPull();
     void finishPbapPull(bool ok, const QString &error);
@@ -159,6 +162,16 @@ private:
     bool m_mapEverConnected = false;
     qint64 m_mapConnectedAtMs = 0;
     bool m_backfillInFlight = false;
+    // A catch-up listing (periodic poll / failed fetch) reports new messages as
+    // live so recent unread ones still notify; the connect-time one does not.
+    bool m_backfillIsCatchup = false;
+    bool m_backfillPending = false;
+    int m_backfillFailures = 0;
+    qint64 m_lastBackfillMs = 0;
+    QSet<QString> m_knownHandles;
+    QTimer m_inboxPollTimer;
+    QTimer m_catchupTimer;
+    QTimer m_sendWaitTimer;
     QHash<quint32, QString> m_notifThreads;
     QHash<QString, QString> m_mapHandleToPath;
     QHash<QString, IncomingMessage> m_partialMessages;

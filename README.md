@@ -96,7 +96,7 @@ blue screenshot <out.png>                           # render the window offscree
 blue skill install                                  # install the agent skill to ~/.agents/skills/blue/
 ```
 
-`<target>` can be a thread key (`addr:+46...`), a phone number or Apple ID email, or a contact/conversation name (case-insensitive substring match; refuses to guess if ambiguous). When the `blue` desktop window is open, `blue send`, `blue draft`, `blue status`, and `blue mcp` automatically route through its active Bluetooth MAP session over an owner-only local Unix socket (`$XDG_RUNTIME_DIR/blue-ipc.sock`).
+`<target>` can be a thread key (`addr:+46...`), a phone number or Apple ID email, or a contact/conversation name (case-insensitive substring match; refuses to guess if ambiguous). When the `blue` desktop window is open, `blue send`, `blue draft`, `blue status`, and `blue mcp` automatically route through its active Bluetooth MAP session (as does `blue sync`, which asks the open window to re-list the inbox) over an owner-only local Unix socket (`$XDG_RUNTIME_DIR/blue-ipc.sock`).
 
 ## MCP Server (for Claude, Cursor, Antigravity, etc.)
 

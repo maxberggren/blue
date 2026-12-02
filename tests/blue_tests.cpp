@@ -228,6 +228,11 @@ private slots:
         QVERIFY(store.recordIncomingMessage(k1, t1, false, {"+46705550142"},
                                             "+46705550142", "Maja Lind", "Hi!", 100500, false, "h1", &inserted));
         QVERIFY(!inserted);
+        // A live MAP event fetch and a later inbox listing of the same handle can
+        // disagree on timestamp and body truncation; the handle must still dedupe.
+        QVERIFY(store.recordIncomingMessage(k1, t1, false, {"+46705550142"},
+                                            "+46705550142", "Maja Lind", "Hi! (listing)", 900000, false, "h1", &inserted));
+        QVERIFY(!inserted);
         const auto hits = store.searchMessages("Hi!", 10);
         QCOMPARE(hits.size(), 1);
         QCOMPARE(hits.first().threadKey, k1);

@@ -459,7 +459,9 @@ int cmdSend(int argc, char **argv) {
         return fail(QStringLiteral("Message body is empty."));
 
     // Fast path: if Blue GUI is running, route send through its active MAP session!
-    if (const auto reply = blue::ipcRequest({{"op", "send"}, {"target", targetArg}, {"body", body}}, timeoutSec * 1000)) {
+    bool reachedGui = false;
+    if (const auto reply = blue::ipcRequest({{"op", "send"}, {"target", targetArg}, {"body", body}},
+                                            qMax(timeoutSec * 1000, blue::kIpcSendTimeoutMs), {}, &reachedGui)) {
         const bool ok = reply->value(QStringLiteral("ok")).toBool();
         if (json) {
             std::fputs(QJsonDocument(*reply).toJson(QJsonDocument::Indented).constData(), stdout);
@@ -469,6 +471,14 @@ int cmdSend(int argc, char **argv) {
             std::fprintf(stderr, "blue: %s\n", reply->value(QStringLiteral("error")).toString().toUtf8().constData());
         }
         return ok ? 0 : 1;
+    }
+    if (reachedGui) {
+        // The open window accepted the request; sending again here could duplicate it.
+        if (json)
+            std::fputs("{\"ok\": false, \"status\": \"uncertain\", \"error\": \"No reply from the open Blue window; check Messages on your iPhone before retrying.\"}\n", stdout);
+        else
+            std::fprintf(stderr, "blue: no reply from the open Blue window; check Messages on your iPhone before retrying.\n");
+        return 1;
     }
 
     blue::Store store;
@@ -581,6 +591,18 @@ int cmdSync(int argc, char **argv) {
     const bool wantContacts = flagContacts || !flagInbox;
     const bool wantInbox = flagInbox || !flagContacts;
     const int timeoutSec = intOption(argc, argv, "--timeout", 25, 3, 90);
+
+    // The open window owns the iPhone's single MAP session; ask it to sync.
+    if (const auto reply = blue::ipcRequest({{"op", "sync"}, {"inbox", wantInbox}, {"contacts", wantContacts}}, 5000)) {
+        if (json) {
+            std::fputs(QJsonDocument(*reply).toJson(QJsonDocument::Indented).constData(), stdout);
+        } else {
+            std::fprintf(stdout, "%s — sync requested in open Blue window (%d contacts, %d unread)\n",
+                         reply->value("statusSummary").toString().toUtf8().constData(),
+                         reply->value("contacts").toInt(), reply->value("unread").toInt());
+        }
+        return reply->value("ok").toBool() ? 0 : 1;
+    }
 
     blue::Backend backend;
     if (backend.targetAddress().isEmpty()) {
@@ -862,7 +884,7 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.1.4");
+    app.setApplicationVersion("0.1.5");
     app.setDesktopFileName("blue");
     app.setWindowIcon(QIcon::fromTheme("blue"));
 

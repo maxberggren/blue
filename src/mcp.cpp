@@ -82,7 +82,7 @@ QJsonObject McpServer::handleInitialize(const QJsonValue &id) {
     };
     result["serverInfo"] = QJsonObject{
         {"name", QStringLiteral("blue")},
-        {"version", QStringLiteral("0.1.4")},
+        {"version", QStringLiteral("0.1.5")},
     };
     return {{"jsonrpc", "2.0"}, {"id", id}, {"result", result}};
 }
@@ -284,8 +284,15 @@ QJsonObject McpServer::handleToolsCall(const QJsonValue &id, const QJsonObject &
             return toolResultText(id, QStringLiteral("Message text is empty."), true);
 
         // Prefer routing through the open Blue GUI's active MAP session.
-        if (const auto reply = ipcRequest({{"op", "send"}, {"target", targetArg}, {"body", message}}, 25000, m_ipcSocketPath))
+        bool reachedGui = false;
+        if (const auto reply = ipcRequest({{"op", "send"}, {"target", targetArg}, {"body", message}},
+                                          kIpcSendTimeoutMs, m_ipcSocketPath, &reachedGui))
             return toolResultJson(id, *reply, !reply->value(QStringLiteral("ok")).toBool());
+        if (reachedGui) {
+            // The open window took the request; a second send here could duplicate it.
+            return toolResultJson(id, QJsonObject{{"ok", false}, {"status", "uncertain"},
+                                                  {"error", "No reply from the open Blue window; check Messages on the iPhone before retrying."}}, true);
+        }
 
         // Fallback: send directly via BlueZ MAP when GUI is closed.
         const ResolvedTarget target = resolveTarget(m_store, targetArg, true);

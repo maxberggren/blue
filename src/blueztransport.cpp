@@ -95,6 +95,22 @@ BluezTransport::BluezTransport(QObject *parent)
     m_reconnectTimer.setInterval(5000);
     connect(&m_reconnectTimer, &QTimer::timeout, this, &BluezTransport::onReconnectTick);
 
+    // Safety net: MAP event reports can be dropped (iOS, BlueZ, sleep), so
+    // re-list the inbox regularly while connected.
+    m_inboxPollTimer.setInterval(120000);
+    connect(&m_inboxPollTimer, &QTimer::timeout, this, [this] { startInboxBackfill(true); });
+
+    m_catchupTimer.setSingleShot(true);
+    connect(&m_catchupTimer, &QTimer::timeout, this, [this] { startInboxBackfill(true); });
+
+    // Sends issued while MAP is briefly reconnecting wait here instead of failing.
+    m_sendWaitTimer.setSingleShot(true);
+    m_sendWaitTimer.setInterval(45000);
+    connect(&m_sendWaitTimer, &QTimer::timeout, this, [this] {
+        if (!m_status.mapConnected)
+            failQueuedSends(tr("iPhone Messages (MAP) did not reconnect in time."));
+    });
+
     m_sendTimeout.setSingleShot(true);
     m_sendTimeout.setInterval(30000);
     connect(&m_sendTimeout, &QTimer::timeout, this, [this] {
@@ -194,6 +210,9 @@ void BluezTransport::stop() {
     m_started = false;
     m_reconnectTimer.stop();
     m_sendTimeout.stop();
+    m_inboxPollTimer.stop();
+    m_catchupTimer.stop();
+    m_sendWaitTimer.stop();
     m_pbapGraceTimer.stop();
     m_mapContactGraceTimer.stop();
     unregisterAncsAdvertisement();
@@ -743,7 +762,10 @@ void BluezTransport::openMapSession() {
         emit statusChanged();
 
         // Backfill messages received while disconnected and allow initial PBAP sync.
+        m_backfillFailures = 0;
         startInboxBackfill();
+        m_inboxPollTimer.start();
+        m_sendWaitTimer.stop();
         if (m_status.pbapConnected && !m_initialContactsSynced && !m_pbapPullInFlight)
             startPbapSelect();
         if (!m_sendQueue.isEmpty() && !m_activeSend.has_value())
@@ -755,6 +777,9 @@ void BluezTransport::closeMapSession() {
     m_mapConnecting = false;
     m_mapSessionPath.clear();
     m_backfillInFlight = false;
+    m_backfillPending = false;
+    m_inboxPollTimer.stop();
+    m_catchupTimer.stop();
     m_mapHandleToPath.clear();
     m_partialMessages.clear();
     if (!m_mapBusName.isEmpty()) {
@@ -873,13 +898,36 @@ void BluezTransport::nudgeReconnect() {
             m_reconnectTimer.start();
         ensureProfiles();
     }
+    // Coming back to the window: make sure nothing was missed meanwhile.
+    if (m_status.mapConnected && nowMs - m_lastBackfillMs > 20000)
+        startInboxBackfill(true);
 }
 
-void BluezTransport::startInboxBackfill() {
-    if (m_mapSessionPath.isEmpty() || m_backfillInFlight)
+void BluezTransport::startInboxBackfill(bool catchup) {
+    if (m_mapSessionPath.isEmpty())
         return;
+    if (m_backfillInFlight) {
+        // Run once more afterwards so a message announced mid-listing is not missed.
+        if (catchup)
+            m_backfillPending = true;
+        return;
+    }
+    // Pause the poll while a send is on the wire; SetFolder and PushMessage share a session.
+    if (m_activeSend.has_value()) {
+        scheduleCatchupBackfill(3000);
+        return;
+    }
     m_backfillInFlight = true;
+    m_backfillIsCatchup = catchup;
+    m_lastBackfillMs = QDateTime::currentMSecsSinceEpoch();
     stepInboxFolders(0);
+}
+
+void BluezTransport::scheduleCatchupBackfill(int delayMs) {
+    if (m_mapSessionPath.isEmpty())
+        return;
+    if (!m_catchupTimer.isActive() || m_catchupTimer.remainingTime() > delayMs)
+        m_catchupTimer.start(delayMs);
 }
 
 void BluezTransport::stepInboxFolders(int stepIndex) {
@@ -919,6 +967,10 @@ void BluezTransport::stepInboxFolders(int stepIndex) {
                 return;
             }
             m_backfillInFlight = false;
+            if (++m_backfillFailures >= 2) {
+                m_backfillFailures = 0;
+                closeMapSession(); // stale session; reconnect timer reopens it
+            }
             return;
         }
         stepInboxFolders(stepIndex + 1);
@@ -945,18 +997,36 @@ void BluezTransport::listInboxMessages() {
         if (busName != m_mapBusName)
             return;
         QDBusPendingReply<DBusMessageListMap> reply = *watcher;
-        if (reply.isError())
+        if (reply.isError()) {
+            if (++m_backfillFailures >= 2) {
+                m_backfillFailures = 0;
+                closeMapSession(); // stale session; reconnect timer reopens it
+            } else {
+                scheduleCatchupBackfill(5000);
+            }
             return;
+        }
+        m_backfillFailures = 0;
+        const bool live = m_backfillIsCatchup;
         const auto entries = reply.value();
-        for (auto it = entries.begin(); it != entries.end(); ++it)
-            handleMapMessageProperties(it.key().path(), it.value(), true);
+        for (auto it = entries.begin(); it != entries.end(); ++it) {
+            // Only handles this process has never seen count as new arrivals.
+            const bool asLive = live && !m_knownHandles.contains(handleFromMapPath(it.key().path()));
+            handleMapMessageProperties(it.key().path(), it.value(), !asLive);
+        }
+        if (m_backfillPending) {
+            m_backfillPending = false;
+            scheduleCatchupBackfill(500);
+        }
     });
 }
 
 void BluezTransport::handleMapMessageProperties(const QString &objPath, const QVariantMap &props, bool fromBackfill) {
     const QString handle = handleFromMapPath(objPath);
-    if (!handle.isEmpty())
+    if (!handle.isEmpty()) {
         m_mapHandleToPath.insert(handle, objPath);
+        m_knownHandles.insert(handle);
+    }
 
     IncomingMessage msg = m_partialMessages.value(objPath);
     msg.mapHandle = handle;
@@ -986,8 +1056,18 @@ void BluezTransport::handleMapMessageProperties(const QString &objPath, const QV
 
     m_partialMessages.insert(objPath, msg);
 
-    if (msg.body.isEmpty() && msg.senderAddress.isEmpty())
+    // A MAP event report (MNS NewMessage) makes obexd register a bare Message1
+    // object with Status "notification" and no Subject/Sender. Nothing else will
+    // ever fill it in, so pull the bMessage now or the message is lost until the
+    // next inbox backfill.
+    if (msg.body.isEmpty() && msg.senderAddress.isEmpty()) {
+        if (props.value("Status").toString() == QStringLiteral("notification")) {
+            // Not really known until fetched; a fallback listing should treat it as new.
+            m_knownHandles.remove(handle);
+            fetchFullBMessage(objPath, msg);
+        }
         return;
+    }
 
     // If the listing omitted the sender address or may have truncated a long
     // subject, pull the full bMessage once via Message1.Get().
@@ -1000,7 +1080,7 @@ void BluezTransport::handleMapMessageProperties(const QString &objPath, const QV
         emit messageReceived(msg);
 }
 
-void BluezTransport::fetchFullBMessage(const QString &objPath, const IncomingMessage &fallback) {
+void BluezTransport::fetchFullBMessage(const QString &objPath, const IncomingMessage &fallback, int attempt) {
     if (m_mapBusName.isEmpty()) {
         if (!fallback.senderAddress.isEmpty() && !fallback.body.isEmpty())
             emit messageReceived(fallback);
@@ -1012,11 +1092,13 @@ void BluezTransport::fetchFullBMessage(const QString &objPath, const IncomingMes
     call << tempFile << false;
 
     auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(call, 15000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, tempFile, fallback] {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, watcher, tempFile, fallback, objPath, attempt, busName = m_mapBusName] {
         watcher->deleteLater();
         QDBusPendingReply<QDBusObjectPath, QVariantMap> reply = *watcher;
         // Wait briefly for obexd to flush the small bMessage file.
-        QTimer::singleShot(180, this, [this, tempFile, fallback, err = reply.isError()] {
+        QTimer::singleShot(attempt == 0 ? 180 : 600, this,
+                           [this, tempFile, fallback, objPath, attempt, busName, err = reply.isError()] {
             IncomingMessage finalMsg = fallback;
             QFile f(tempFile);
             if (!err && f.open(QIODevice::ReadOnly)) {
@@ -1032,8 +1114,21 @@ void BluezTransport::fetchFullBMessage(const QString &objPath, const IncomingMes
                 }
             }
             QFile::remove(tempFile);
-            if (!finalMsg.senderAddress.isEmpty() && !finalMsg.body.isEmpty())
+            if (!finalMsg.senderAddress.isEmpty() && !finalMsg.body.isEmpty()) {
                 emit messageReceived(finalMsg);
+                return;
+            }
+            if (busName != m_mapBusName)
+                return;
+            // iOS sometimes is not ready to serve a just-announced message.
+            // Retry once, then fall back to re-listing the inbox.
+            if (attempt == 0)
+                QTimer::singleShot(1500, this, [this, objPath, fallback, busName] {
+                    if (busName == m_mapBusName)
+                        fetchFullBMessage(objPath, fallback, 1);
+                });
+            else
+                scheduleCatchupBackfill(2000);
         });
     });
 }
@@ -1045,7 +1140,8 @@ void BluezTransport::sendMessage(const QString &requestId, const QStringList &re
         emit sendFinished(requestId, QStringLiteral("failed"), err);
         return;
     }
-    if (!m_status.mapConnected || m_mapSessionPath.isEmpty()) {
+    const bool mapReady = m_status.mapConnected && !m_mapSessionPath.isEmpty();
+    if (!mapReady && (!m_started || m_status.targetAddress.isEmpty())) {
         emit sendFinished(requestId, QStringLiteral("failed"),
                           m_status.diagnostic.isEmpty() ? tr("iPhone Messages (MAP) is not connected.") : m_status.diagnostic);
         return;
@@ -1067,18 +1163,33 @@ void BluezTransport::sendMessage(const QString &requestId, const QStringList &re
     job.body = body;
     job.tempFile = tempFile;
     m_sendQueue.enqueue(job);
+    if (!mapReady) {
+        // MAP is (re)connecting: hold the message briefly instead of failing it.
+        if (!m_sendWaitTimer.isActive())
+            m_sendWaitTimer.start();
+        m_lastFocusNudgeMs = 0;
+        nudgeReconnect();
+        return;
+    }
     if (!m_activeSend.has_value())
         runNextSend();
+}
+
+void BluezTransport::failQueuedSends(const QString &error) {
+    while (!m_sendQueue.isEmpty()) {
+        PendingSend job = m_sendQueue.dequeue();
+        QFile::remove(job.tempFile);
+        emit sendFinished(job.requestId, QStringLiteral("failed"), error);
+    }
 }
 
 void BluezTransport::runNextSend() {
     if (m_activeSend.has_value() || m_sendQueue.isEmpty())
         return;
     if (!m_status.mapConnected || m_mapSessionPath.isEmpty()) {
-        PendingSend job = m_sendQueue.dequeue();
-        QFile::remove(job.tempFile);
-        emit sendFinished(job.requestId, QStringLiteral("failed"), tr("iPhone Messages (MAP) disconnected."));
-        runNextSend();
+        // Wait for MAP to come back; openMapSession() resumes the queue.
+        if (!m_sendWaitTimer.isActive())
+            m_sendWaitTimer.start();
         return;
     }
 
@@ -1607,9 +1718,16 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
 
 void BluezTransport::onMapInterfacesAdded(const QDBusObjectPath &path, const DBusInterfaceMap &interfaces) {
     if (interfaces.contains(kObexMsgIface)) {
-        const bool isCatchup = m_backfillInFlight ||
+        const QVariantMap props = interfaces.value(kObexMsgIface);
+        // A MAP event report (new message) creates a bare "notification" object;
+        // anything else is an object our own ListMessages just created.
+        const bool isEvent = props.value("Status").toString() == QStringLiteral("notification");
+        if (!isEvent && m_backfillInFlight && m_backfillIsCatchup)
+            return; // the catch-up ListMessages reply handles it with live semantics
+        // Events right after (re)connect are usually iOS replaying old ones.
+        const bool isCatchup = (!isEvent && m_backfillInFlight) ||
                                (QDateTime::currentMSecsSinceEpoch() - m_mapConnectedAtMs < 4000);
-        handleMapMessageProperties(path.path(), interfaces.value(kObexMsgIface), isCatchup);
+        handleMapMessageProperties(path.path(), props, isCatchup);
     }
 }
 

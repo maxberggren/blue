@@ -31,9 +31,15 @@ QString defaultIpcSocketPath();
 
 // Sends a single newline-delimited JSON request to a running Blue GUI instance.
 // Returns std::nullopt if no GUI instance is listening on the socket.
+// If reachedGui is given it is set to true once the request was delivered, so a
+// timeout can be told apart from "no GUI" (and never retried elsewhere).
 std::optional<QJsonObject> ipcRequest(const QJsonObject &request,
                                       int timeoutMs = 25000,
-                                      const QString &socketPath = {});
+                                      const QString &socketPath = {},
+                                      bool *reachedGui = nullptr);
+
+// Worst case for a GUI send: MAP reconnect wait (45s) + iPhone accept timeout (30s).
+constexpr int kIpcSendTimeoutMs = 90000;
 
 // Runs inside the Blue GUI process so CLI `blue send`/`blue status` and `blue mcp`
 // share the GUI's active Bluetooth MAP session without hitting iOS MAP-busy errors.

@@ -646,6 +646,21 @@ bool Store::recordIncomingMessage(const QString &threadKey,
     if (!m_db || threadKey.isEmpty() || body.isEmpty())
         return false;
 
+    // The same MAP message can reach us via a live event fetch and a later inbox
+    // listing with different timestamps/body truncation; its handle is stable.
+    if (!mapHandle.isEmpty()) {
+        sqlite3_stmt *sel = nullptr;
+        bool seen = false;
+        if (sqlite3_prepare_v2(m_db, "SELECT 1 FROM messages WHERE map_handle = ?1 AND direction = 'in' LIMIT 1",
+                               -1, &sel, nullptr) == SQLITE_OK) {
+            bindText(sel, 1, mapHandle);
+            seen = sqlite3_step(sel) == SQLITE_ROW;
+            sqlite3_finalize(sel);
+        }
+        if (seen)
+            return true;
+    }
+
     const QString senderNorm = normalizeAddress(senderAddress);
     const QString dedupe = makeDedupeKey(senderNorm, timestampMs, body);
 

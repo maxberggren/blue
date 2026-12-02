@@ -141,7 +141,10 @@ QString defaultIpcSocketPath() {
     return base + QStringLiteral("/ipc.sock");
 }
 
-std::optional<QJsonObject> ipcRequest(const QJsonObject &request, int timeoutMs, const QString &socketPath) {
+std::optional<QJsonObject> ipcRequest(const QJsonObject &request, int timeoutMs, const QString &socketPath,
+                                      bool *reachedGui) {
+    if (reachedGui)
+        *reachedGui = false;
     const QString path = socketPath.isEmpty() ? defaultIpcSocketPath() : socketPath;
     QLocalSocket sock;
     sock.connectToServer(path);
@@ -153,6 +156,8 @@ std::optional<QJsonObject> ipcRequest(const QJsonObject &request, int timeoutMs,
     sock.write(payload);
     if (!sock.waitForBytesWritten(2000))
         return std::nullopt;
+    if (reachedGui)
+        *reachedGui = true;
 
     QByteArray buf;
     const qint64 deadline = QDateTime::currentMSecsSinceEpoch() + qMax(1000, timeoutMs);
@@ -279,6 +284,23 @@ void IpcServer::handleRequest(QLocalSocket *sock, const QJsonObject &req) {
         return;
     }
 
+    if (op == QStringLiteral("sync")) {
+        if (req.value(QStringLiteral("inbox")).toBool(true))
+            m_backend->syncInbox();
+        if (req.value(QStringLiteral("contacts")).toBool(false))
+            m_backend->syncContacts();
+        QJsonObject o;
+        o["ok"] = true;
+        o["mapConnected"] = m_backend->mapConnected();
+        o["pbapConnected"] = m_backend->pbapConnected();
+        o["statusSummary"] = m_backend->statusSummary();
+        o["contacts"] = m_backend->contactCount();
+        o["unread"] = m_backend->totalUnread();
+        o["viaGui"] = true;
+        sendReply(sock, o);
+        return;
+    }
+
     if (op == QStringLiteral("read")) {
         const QString rawTarget = req.value(QStringLiteral("target")).toString();
         const ResolvedTarget target = resolveTarget(m_backend->store(), rawTarget, false);
@@ -323,7 +345,8 @@ void IpcServer::handleRequest(QLocalSocket *sock, const QJsonObject &req) {
             sendReply(sock, {{"ok", false}, {"status", "failed"}, {"error", "Message body is empty."}});
             return;
         }
-        if (!m_backend->mapConnected()) {
+        // A briefly reconnecting MAP session is fine: the transport queues the send.
+        if (!m_backend->mapConnected() && m_backend->targetAddress().isEmpty()) {
             sendReply(sock, {{"ok", false},
                              {"status", "failed"},
                              {"error", m_backend->diagnostic().isEmpty()

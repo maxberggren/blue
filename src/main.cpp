@@ -1019,7 +1019,7 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.2.13");
+    app.setApplicationVersion("0.2.14");
     // The Wayland app_id must match the installed .desktop file for the dock icon.
     app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
                                ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue-messages"));

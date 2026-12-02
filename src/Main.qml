@@ -1549,6 +1549,7 @@ ApplicationWindow {
                                                 color: theme.textPrimary
                                             }
                                             Image {
+                                                id: titlePen
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 width: 12
                                                 height: 12
@@ -1560,12 +1561,18 @@ ApplicationWindow {
                                             }
                                         }
 
+                                        // Covers the name and the pen (not the empty space after them):
+                                        // a text cursor over the name, a hand over the pen.
                                         MouseArea {
                                             id: titleHover
+                                            objectName: "titleHover"
                                             visible: !titleEdit.editing
-                                            anchors.fill: parent
+                                            anchors.left: parent.left
+                                            anchors.top: parent.top
+                                            anchors.bottom: parent.bottom
+                                            width: titleRow.width + 6
                                             hoverEnabled: true
-                                            cursorShape: Qt.IBeamCursor
+                                            cursorShape: mouseX >= titlePen.x - 3 ? Qt.PointingHandCursor : Qt.IBeamCursor
                                             onClicked: titleEdit.begin()
                                         }
 

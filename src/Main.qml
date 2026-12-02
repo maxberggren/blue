@@ -2240,6 +2240,9 @@ ApplicationWindow {
                                         anchors.topMargin: 6
                                         anchors.bottomMargin: 6
                                         clip: true
+                                        // Text wraps, so never scroll sideways (the unwrapped width
+                                        // would otherwise let arrow keys shift the text out of view).
+                                        contentWidth: availableWidth
                                         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                                         ScrollBar.vertical: ThinScrollBar {
                                             policy: composerBar.overflowing ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff

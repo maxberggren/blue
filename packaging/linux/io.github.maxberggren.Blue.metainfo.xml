@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.16" date="2026-12-02">
+      <description><p>Arrow keys no longer scroll a long message out of view in the message box.</p></description>
+    </release>
     <release version="0.2.15" date="2026-12-02">
       <description><p>Emoji show in colour everywhere, including hearts and other symbols iPhone draws as emoji.</p></description>
     </release>

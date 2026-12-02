@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.1" date="2026-12-02">
+      <description><p>Removed conversations stay removed until a new message arrives.</p></description>
+    </release>
     <release version="0.2.0" date="2026-12-02">
       <description>
         <p>Runs on any Linux distribution and as a Flatpak. Follows the desktop's light/dark

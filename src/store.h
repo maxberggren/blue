@@ -118,7 +118,12 @@ public:
     bool markMapHandleRead(const QString &mapHandle);
     bool setThreadGroupRoster(const QString &threadKey, const QStringList &recipients, bool confirmed);
     bool toggleThreadPinned(const QString &threadKey);
+    // Removes a conversation and remembers that: re-synced older messages are
+    // ignored, and it only comes back with a newer message or when the user
+    // writes to it again.
     bool deleteThread(const QString &threadKey);
+    qint64 hiddenUptoMs(const QString &threadKey) const; // -1 when not hidden
+    void unhideThread(const QString &threadKey);
     bool ensureDirectThread(const QString &address, const QString &displayName, QString *threadKeyOut);
     bool ensureGroupThread(const QString &title, const QStringList &recipients, QString *threadKeyOut);
 

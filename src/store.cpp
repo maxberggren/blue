@@ -125,6 +125,13 @@ bool Store::open(const QString &dbPath, QString *errorOut) {
             status TEXT NOT NULL DEFAULT 'received',
             map_handle TEXT NOT NULL DEFAULT ''
         );
+        -- Conversations the user removed. Messages from the phone at or before
+        -- hidden_upto_ms are ignored, so a re-sync doesn't bring them back; a
+        -- newer message (or the user writing to them) lifts the hide.
+        CREATE TABLE IF NOT EXISTS hidden_threads (
+            thread_key TEXT PRIMARY KEY,
+            hidden_upto_ms INTEGER NOT NULL
+        );
         CREATE INDEX IF NOT EXISTS idx_threads_order ON threads(pinned DESC, last_message_ms DESC);
         CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_key, timestamp_ms, id);
         CREATE INDEX IF NOT EXISTS idx_messages_handle ON messages(map_handle);
@@ -662,6 +669,7 @@ bool Store::ensureDirectThread(const QString &address, const QString &displayNam
     const QString title = !displayName.trimmed().isEmpty() ? displayName.trimmed() : resolvedTitle;
     if (threadKeyOut)
         *threadKeyOut = key;
+    unhideThread(key);
 
     sqlite3_stmt *stmt = nullptr;
     if (sqlite3_prepare_v2(m_db,
@@ -711,6 +719,7 @@ bool Store::ensureGroupThread(const QString &title, const QStringList &recipient
     }
     if (threadKeyOut)
         *threadKeyOut = key;
+    unhideThread(key);
 
     sqlite3_stmt *stmt = nullptr;
     if (sqlite3_prepare_v2(m_db,
@@ -758,6 +767,14 @@ bool Store::recordIncomingMessage(const QString &threadKey,
         }
         if (seen)
             return true;
+    }
+
+    // A conversation the user removed stays removed until something new arrives.
+    const qint64 hiddenUpto = hiddenUptoMs(threadKey);
+    if (hiddenUpto >= 0) {
+        if (timestampMs <= hiddenUpto)
+            return true;
+        unhideThread(threadKey);
     }
 
     const QString senderNorm = normalizeAddress(senderAddress);
@@ -843,6 +860,7 @@ qint64 Store::recordOutgoingMessage(const QString &threadKey,
                                     const QString &status) {
     if (!m_db || threadKey.isEmpty() || body.isEmpty())
         return -1;
+    unhideThread(threadKey);
 
     sqlite3_stmt *insThread = nullptr;
     if (sqlite3_prepare_v2(m_db,
@@ -971,6 +989,28 @@ bool Store::toggleThreadPinned(const QString &threadKey) {
 bool Store::deleteThread(const QString &threadKey) {
     if (!m_db || threadKey.isEmpty())
         return false;
+
+    // Remember the removal: everything up to now (or the newest stored
+    // message, if the phone's clock runs ahead) stays hidden on re-sync.
+    qint64 upto = QDateTime::currentMSecsSinceEpoch();
+    sqlite3_stmt *last = nullptr;
+    if (sqlite3_prepare_v2(m_db, "SELECT MAX(timestamp_ms) FROM messages WHERE thread_key = ?1", -1, &last, nullptr) == SQLITE_OK) {
+        bindText(last, 1, threadKey);
+        if (sqlite3_step(last) == SQLITE_ROW && sqlite3_column_type(last, 0) != SQLITE_NULL)
+            upto = qMax(upto, sqlite3_column_int64(last, 0));
+        sqlite3_finalize(last);
+    }
+    sqlite3_stmt *hide = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "INSERT INTO hidden_threads(thread_key, hidden_upto_ms) VALUES (?1, ?2) "
+                           "ON CONFLICT(thread_key) DO UPDATE SET hidden_upto_ms = MAX(hidden_upto_ms, excluded.hidden_upto_ms)",
+                           -1, &hide, nullptr) == SQLITE_OK) {
+        bindText(hide, 1, threadKey);
+        sqlite3_bind_int64(hide, 2, upto);
+        sqlite3_step(hide);
+        sqlite3_finalize(hide);
+    }
+
     sqlite3_stmt *stmt = nullptr;
     if (sqlite3_prepare_v2(m_db, "DELETE FROM threads WHERE thread_key = ?1", -1, &stmt, nullptr) != SQLITE_OK)
         return false;
@@ -978,6 +1018,31 @@ bool Store::deleteThread(const QString &threadKey) {
     const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
     sqlite3_finalize(stmt);
     return ok;
+}
+
+qint64 Store::hiddenUptoMs(const QString &threadKey) const {
+    if (!m_db || threadKey.isEmpty())
+        return -1;
+    qint64 upto = -1;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, "SELECT hidden_upto_ms FROM hidden_threads WHERE thread_key = ?1", -1, &stmt, nullptr) == SQLITE_OK) {
+        bindText(stmt, 1, threadKey);
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+            upto = sqlite3_column_int64(stmt, 0);
+        sqlite3_finalize(stmt);
+    }
+    return upto;
+}
+
+void Store::unhideThread(const QString &threadKey) {
+    if (!m_db || threadKey.isEmpty())
+        return;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, "DELETE FROM hidden_threads WHERE thread_key = ?1", -1, &stmt, nullptr) == SQLITE_OK) {
+        bindText(stmt, 1, threadKey);
+        sqlite3_step(stmt);
+        sqlite3_finalize(stmt);
+    }
 }
 
 void Store::refreshThreadStats(const QString &threadKey) {

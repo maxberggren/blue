@@ -2,6 +2,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QDateTime>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -251,6 +252,52 @@ private slots:
         QCOMPARE(store.listThreads().size(), 1);
         QCOMPARE(store.listMessages(k1).size(), 2);
         QCOMPARE(store.resolveDirectThreadKey("+46705550142"), k1);
+    }
+
+    void storeKeepsRemovedConversationsHiddenUntilSomethingNew() {
+        QTemporaryDir dir;
+        blue::Store store;
+        QString err;
+        QVERIFY2(store.open(dir.filePath("test.db"), &err), qPrintable(err));
+
+        const QString k = store.resolveDirectThreadKey("+46705550142");
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        bool inserted = false;
+        QVERIFY(store.recordIncomingMessage(k, "Sam", false, {"+46705550142"}, "+46705550142", "Sam",
+                                            "Old one", now - 60000, true, "h1", &inserted));
+        QVERIFY(inserted);
+        QVERIFY(store.deleteThread(k));
+        QCOMPARE(store.listThreads().size(), 0);
+
+        // The phone re-lists the old messages on the next poll/reconnect: stay removed.
+        QVERIFY(store.recordIncomingMessage(k, "Sam", false, {"+46705550142"}, "+46705550142", "Sam",
+                                            "Old one", now - 60000, true, "h1", &inserted));
+        QVERIFY(!inserted);
+        QVERIFY(store.recordIncomingMessage(k, "Sam", false, {"+46705550142"}, "+46705550142", "Sam",
+                                            "Older", now - 3600000, true, "h0", &inserted));
+        QVERIFY(!inserted);
+        QCOMPARE(store.listThreads().size(), 0);
+
+        // Survives a restart.
+        store.close();
+        QVERIFY(store.open(dir.filePath("test.db"), &err));
+        QVERIFY(store.hiddenUptoMs(k) >= now);
+
+        // Something new arrives: the conversation comes back with just that.
+        QVERIFY(store.recordIncomingMessage(k, "Sam", false, {"+46705550142"}, "+46705550142", "Sam",
+                                            "New!", QDateTime::currentMSecsSinceEpoch() + 5000, false, "h2", &inserted));
+        QVERIFY(inserted);
+        QCOMPARE(store.listThreads().size(), 1);
+        QCOMPARE(store.listMessages(k).size(), 1);
+        QCOMPARE(store.hiddenUptoMs(k), qint64(-1));
+
+        // Starting a conversation with a removed contact also brings it back.
+        QVERIFY(store.deleteThread(k));
+        QString again;
+        QVERIFY(store.ensureDirectThread("+46705550142", "Sam", &again));
+        QCOMPARE(again, k);
+        QCOMPARE(store.hiddenUptoMs(k), qint64(-1));
+        QCOMPARE(store.listThreads().size(), 1);
     }
 
     void storeResolvesNumbersSharedBySeveralContacts() {

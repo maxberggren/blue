@@ -15,8 +15,12 @@ Popup {
     readonly property bool hasSelection: selEnd > selStart
     readonly property bool hasText: target !== null && target.length > 0
 
+    property real anchorY: 0
+
     padding: 4
     width: 196
+    // Qt keeps the popup at least this far inside the window on every side.
+    margins: 8
     modal: false
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -31,10 +35,22 @@ Popup {
         // implicitHeight is not laid out until first shown, so compute it:
         // editable = 5 rows + separator, read-only = 2 rows (32px rows, 2px spacing).
         const h = !item.readOnly ? (5 * 32 + 5 + 5 * 2 + 8) : (2 * 32 + 2 + 8)
+        anchorY = p.y
         x = Math.max(8, Math.min(p.x, parent.width - width - 8))
-        y = (p.y + h > parent.height - 8) ? Math.max(8, p.y - h) : p.y
+        y = placeY(h)
         open()
     }
+
+    // Open below the click if it fits, otherwise above it, never past the window edge.
+    function placeY(h) {
+        if (anchorY + h <= parent.height - 8)
+            return anchorY
+        return Math.max(8, Math.min(anchorY - h, parent.height - h - 8))
+    }
+
+    // Re-place with the real laid-out height in case the estimate was off.
+    onHeightChanged: if (visible && height > 0) y = placeY(height)
+    onOpened: y = placeY(height)
 
     function run(action) {
         const t = target

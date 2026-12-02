@@ -75,7 +75,7 @@ ApplicationWindow {
             win.lastThreadKey = backend.activeThreadKey
             composer.text = backend.draftForThread(win.lastThreadKey)
             win.atBottom = true
-            Qt.callLater(messageList.positionViewAtEnd)
+            messageList.positionViewAtBeginning()
         }
     }
 
@@ -1017,8 +1017,6 @@ ApplicationWindow {
                                     color: selected ? theme.selection
                                          : (rowHover.hovered || rowMouse.containsMouse ? theme.surface : "transparent")
 
-                                    Behavior on color { ColorAnimation { duration: 60; easing.type: Easing.OutCubic } }
-
                                     // Subtle left accent indicator on selected row
                                     Rectangle {
                                         anchors.left: parent.left
@@ -1029,9 +1027,6 @@ ApplicationWindow {
                                         radius: 1.5
                                         color: theme.accent
                                         opacity: selected ? 1.0 : 0.0
-
-                                        Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                                     }
 
                                     // Frozen-smoke / custom avatar circle glides smoothly 12px -> 9px (exact center of 56px inner rect)
@@ -1404,6 +1399,7 @@ ApplicationWindow {
                                 AvatarCircle {
                                     id: headerAvatar
                                     avatarKey: backend.activeThreadKey
+                                    loadAsync: false
                                     initials: backend.activeThreadInitials
                                     size: 36
                                     editable: true
@@ -1421,16 +1417,18 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         implicitHeight: 22
 
-                                        RowLayout {
+                                        // Plain Row with direct width bindings, so a new name is laid
+                                        // out in the same frame (no one-frame elided title).
+                                        Row {
+                                            id: titleRow
                                             visible: !titleEdit.editing
                                             anchors.left: parent.left
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: Math.min(implicitWidth, parent.width)
                                             spacing: 6
 
                                             Label {
-                                                Layout.fillWidth: true
-                                                Layout.maximumWidth: implicitWidth
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: Math.min(implicitWidth, titleRow.parent.width - 18)
                                                 text: backend.activeThreadTitle
                                                 elide: Text.ElideRight
                                                 font.pixelSize: 15
@@ -1438,8 +1436,9 @@ ApplicationWindow {
                                                 color: theme.textPrimary
                                             }
                                             Image {
-                                                Layout.preferredWidth: 12
-                                                Layout.preferredHeight: 12
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 12
+                                                height: 12
                                                 opacity: titleHover.containsMouse ? 0.9 : 0.0
                                                 Behavior on opacity { NumberAnimation { duration: 100 } }
                                                 sourceSize.width: 24
@@ -1638,21 +1637,37 @@ ApplicationWindow {
 
                             ListView {
                                 id: messageList
+                                objectName: "messageList"
                                 anchors.fill: parent
                                 clip: true
                                 model: backend.messages
+                                // Row 0 is the newest message and sits at the bottom, so a
+                                // conversation opens at its latest message in the first frame,
+                                // and bubbles settling their size grow upwards instead of
+                                // pushing the view around.
+                                verticalLayoutDirection: ListView.BottomToTop
                                 spacing: 0
                                 topMargin: 14
                                 bottomMargin: 14
                                 ScrollBar.vertical: ThinScrollBar {}
 
-                                onContentYChanged: {
-                                    win.atBottom = (contentHeight <= height) || (contentY + height >= contentHeight - 40)
+                                // A short conversation would hug the composer; keep it at
+                                // the top like before.
+                                readonly property real emptySpace:
+                                    Math.max(0, height - contentHeight - topMargin - bottomMargin)
+                                Component.onCompleted: contentItem.transform = [shortListShift]
+                                Translate { id: shortListShift; y: -messageList.emptySpace }
+
+                                function updateAtBottom() {
+                                    win.atBottom = emptySpace > 0 ||
+                                        (originY + contentHeight + bottomMargin) - (contentY + height) <= 40
                                 }
+                                onContentYChanged: updateAtBottom()
+                                onContentHeightChanged: updateAtBottom()
 
                                 onCountChanged: {
                                     if (win.atBottom)
-                                        Qt.callLater(positionViewAtEnd)
+                                        positionViewAtBeginning()
                                 }
 
                                 add: Transition {
@@ -1895,7 +1910,7 @@ ApplicationWindow {
                                 visible: opacity > 0.02
                                 onClicked: {
                                     win.atBottom = true
-                                    messageList.positionViewAtEnd()
+                                    messageList.positionViewAtBeginning()
                                 }
 
                                 Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }

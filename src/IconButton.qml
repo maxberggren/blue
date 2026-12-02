@@ -27,7 +27,9 @@ Item {
              : root.hovered ? theme.surfaceHover
              : "transparent"
 
-        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        // Fade only for the pointer; state changes (e.g. switching to an
+        // unpinned conversation) show their final look straight away.
+        Behavior on color { enabled: root.hovered || root.pressed; ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
     }
 
     Image {

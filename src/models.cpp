@@ -161,7 +161,9 @@ void MessageListModel::recomputeMeta(int fromRow) {
 QVariant MessageListModel::data(const QModelIndex &index, int role) const {
     if (!index.isValid() || index.row() < 0 || index.row() >= m_messages.size())
         return {};
-    const int row = index.row();
+    // Row 0 is the newest message: the chat view lays out bottom-to-top so it
+    // opens at the latest message without scrolling.
+    const int row = m_messages.size() - 1 - index.row();
     const StoredMessage &m = m_messages[row];
     const RowMeta &meta = m_meta[row];
 
@@ -231,18 +233,19 @@ void MessageListModel::setMessages(QVector<StoredMessage> messages, bool isGroup
                     m_messages[i].body != messages[i].body ||
                     m_messages[i].senderName != messages[i].senderName) {
                     m_messages[i] = messages[i];
-                    const QModelIndex idx = index(i);
+                    const QModelIndex idx = index(oldCount - 1 - i);
                     emit dataChanged(idx, idx);
                 }
             }
             if (messages.size() > oldCount) {
-                beginInsertRows(QModelIndex(), oldCount, messages.size() - 1);
+                // New messages are newest, so they go in at row 0.
+                beginInsertRows(QModelIndex(), 0, messages.size() - oldCount - 1);
                 for (int i = oldCount; i < messages.size(); ++i)
                     m_messages.append(messages[i]);
                 recomputeMeta(oldCount);
                 endInsertRows();
                 if (oldCount > 0) {
-                    const QModelIndex prev = index(oldCount - 1);
+                    const QModelIndex prev = index(messages.size() - oldCount); // the previous newest
                     emit dataChanged(prev, prev, {GroupedWithNextRole, ShowTimestampRole});
                 }
             }

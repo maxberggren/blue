@@ -7,6 +7,9 @@ Item {
     property string initials: ""
     property int size: 36
     property bool editable: false
+    // Lists load avatars in the background; a single avatar that changes with
+    // the selection (the header) loads in place so it never shows up empty.
+    property bool loadAsync: true
 
     signal clicked()
 
@@ -30,7 +33,7 @@ Item {
         sourceSize.height: root.size * 2
         fillMode: Image.PreserveAspectFit
         smooth: true
-        asynchronous: true
+        asynchronous: root.loadAsync
         cache: true
     }
 

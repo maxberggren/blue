@@ -704,13 +704,14 @@ void BluezTransport::attemptClassicReconnect() {
          << QVariant::fromValue(QDBusVariant(QStringLiteral("bredr")));
     sys.asyncCall(pref);
 
-    // Prefer Bearer.BREDR1.Connect() on BlueZ 5.79+ so we dial Classic directly
-    // without interfering with an active LE/ANCS link.
-    const QString connectIface = m_hasBredrBearer ? QStringLiteral("org.bluez.Bearer.BREDR1")
-                                                  : QStringLiteral("org.bluez.Device1");
-    QDBusMessage call = QDBusMessage::createMethodCall(kBluezService, targetPath, connectIface, "Connect");
+    // Dial via Device1.Connect() (with PreferredBearer=bredr above) so BlueZ
+    // connects BR/EDR profiles (e.g. A2DP) that keep iOS's Classic link up;
+    // Bearer.BREDR1.Connect() only opens a bare ACL that iOS times out on.
+    QDBusMessage call = QDBusMessage::createMethodCall(kBluezService, targetPath, "org.bluez.Device1", "Connect");
+    const QString resetIface = m_hasBredrBearer ? QStringLiteral("org.bluez.Bearer.BREDR1")
+                                                : QStringLiteral("org.bluez.Device1");
     auto *watcher = new QDBusPendingCallWatcher(sys.asyncCall(call, 15000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, connectIface] {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, resetIface] {
         watcher->deleteLater();
         m_classicDialInFlight = false;
         QDBusPendingReply<> reply = *watcher;
@@ -725,7 +726,7 @@ void BluezTransport::attemptClassicReconnect() {
                 // a clean Disconnect() on the BR/EDR bearer resets it without dropping LE/ANCS.
                 const QString path = devicePathForAddress(m_status.targetAddress);
                 if (!path.isEmpty()) {
-                    QDBusMessage disc = QDBusMessage::createMethodCall(kBluezService, path, connectIface, "Disconnect");
+                    QDBusMessage disc = QDBusMessage::createMethodCall(kBluezService, path, resetIface, "Disconnect");
                     QDBusConnection::systemBus().asyncCall(disc);
                 }
                 m_nextClassicDialMs = QDateTime::currentMSecsSinceEpoch() + 2500;

@@ -49,7 +49,9 @@ jobs:
         run: |
           if [ "${{ matrix.expect }}" = flatpak ]; then
             flatpak list --user --app | grep io.github.maxberggren.Blue
-            # Desktops always have a session bus; CI containers need one for flatpak run.
+            # Desktops always run a system and a session bus; CI containers don't,
+            # and flatpak run needs both for Blue's BlueZ/OBEX permissions.
+            mkdir -p /run/dbus && dbus-daemon --system --fork
             dbus-run-session -- "$HOME/.local/bin/blue" --help | grep doctor
           else
             pacman -Q blue

@@ -148,6 +148,20 @@ With the Flatpak, use `"command": "flatpak"` and `"args": ["run", "io.github.max
 
 > **Tip:** Keep the Blue desktop window open so `blue-messages mcp` and `blue-messages send` reuse its active Bluetooth MAP session over `$XDG_RUNTIME_DIR/blue-ipc.sock` (`0600`) without triggering iOS "MAP busy" conflicts. If the window is closed, `blue-messages` falls back to connecting to BlueZ MAP directly.
 
+## Syncing between computers (Syncthing)
+
+Because iOS Bluetooth MAP does not expose your sent messages or full message history, you can keep your local history, sent replies, local renames, pins, and custom avatars in sync between two Linux machines (e.g. work and home) by syncing `~/.local/share/blue/` with [Syncthing](https://syncthing.net/):
+
+1. Share `~/.local/share/blue` between your machines in Syncthing.
+2. Enable **Simple File Versioning** (e.g. keep 10 versions) on the folder.
+3. Add a `.stignore` in `~/.local/share/blue/.stignore`:
+   ```gitignore
+   *.db-shm
+   *.corrupt-*
+   ```
+
+Blue flushes its SQLite WAL cleanly into `blue.db` on exit. If a mid-write sync or WAL mismatch ever corrupts the database, Blue automatically saves the damaged copy aside (`blue.db.corrupt-*`), recovers from the newest healthy `.sync-conflict-*` or `.stversions/` backup (or drops a bad WAL), and shows a heads-up notice on startup. *(Tip: quit Blue before switching machines, or restart it after syncing so it picks up the updated `blue.db`.)*
+
 ## Development
 
 ```bash

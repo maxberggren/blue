@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.21" date="2026-12-02">
+      <description><p>Add NixOS flake, ready-to-use NixOS module (services.blue-messages.enable), and NixOS install instructions.</p></description>
+    </release>
     <release version="0.2.20" date="2026-12-02">
       <description><p>Fix automatic Bluetooth Classic reconnect (dial profiles via Device1.Connect while tracking Bearer.BREDR1 state), keep the collapsed-sidebar unread badge above the avatar, and optically center unread count digits with TextMetrics.</p></description>
     </release>

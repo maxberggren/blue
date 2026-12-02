@@ -1103,6 +1103,7 @@ ApplicationWindow {
 
                                     // Compact unread badge anchored to avatar when collapsed
                                     Rectangle {
+                                        z: 3
                                         anchors.top: rowAvatar.top
                                         anchors.right: rowAvatar.right
                                         anchors.topMargin: -2

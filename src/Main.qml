@@ -1637,8 +1637,15 @@ ApplicationWindow {
 
                         // Message composer
                         Rectangle {
+                            id: composerBar
+                            // Grow with the text so every typed line is visible; only past
+                            // ~half the window does the composer start to scroll.
+                            // 34 = row margins (20) + scroll margins (12) + border (2).
+                            readonly property real chromeHeight: 34
+                            readonly property real maxHeight: Math.max(136, Math.round(win.height * 0.5))
+                            readonly property bool overflowing: composer.contentHeight + chromeHeight > maxHeight
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Math.min(136, Math.max(60, composer.implicitHeight + 28))
+                            Layout.preferredHeight: Math.min(maxHeight, Math.max(60, Math.ceil(composer.contentHeight) + chromeHeight))
                             color: theme.elevated
 
                             RowLayout {
@@ -1674,6 +1681,10 @@ ApplicationWindow {
                                         anchors.topMargin: 6
                                         anchors.bottomMargin: 6
                                         clip: true
+                                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                                        ScrollBar.vertical: ThinScrollBar {
+                                            policy: composerBar.overflowing ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                                        }
 
                                         TextEdit {
                                             id: composer
@@ -1687,6 +1698,18 @@ ApplicationWindow {
                                             selectedTextColor: theme.accentForeground
                                             font.family: theme.fontFamily
                                             font.pixelSize: 14
+
+                                            // Keep the caret in view once the composer has to scroll.
+                                            onCursorRectangleChanged: {
+                                                const flick = composerScroll.contentItem
+                                                if (!flick || !composerBar.overflowing)
+                                                    return
+                                                const r = cursorRectangle
+                                                if (r.y < flick.contentY)
+                                                    flick.contentY = r.y
+                                                else if (r.y + r.height > flick.contentY + flick.height)
+                                                    flick.contentY = r.y + r.height - flick.height
+                                            }
 
                                             Label {
                                                 anchors.left: parent.left

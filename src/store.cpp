@@ -128,6 +128,12 @@ bool Store::open(const QString &dbPath, QString *errorOut) {
         -- Conversations the user removed. Messages from the phone at or before
         -- hidden_upto_ms are ignored, so a re-sync doesn't bring them back; a
         -- newer message (or the user writing to them) lifts the hide.
+        -- Names the user gave conversations in Blue (kept if the conversation is removed).
+        CREATE TABLE IF NOT EXISTS thread_names (
+            thread_key TEXT PRIMARY KEY,
+            name TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS hidden_threads (
             thread_key TEXT PRIMARY KEY,
             hidden_upto_ms INTEGER NOT NULL
@@ -295,7 +301,7 @@ void Store::mergeDuplicateDirectThreads() {
             seedAddr = normalizeAddress(t.threadKey.mid(5));
 
         QString canonical = t.threadKey;
-        QString title = t.title;
+        QString title = t.phoneTitle;
         if (!seedAddr.isEmpty()) {
             if (const auto c = findContactForAddress(seedAddr)) {
                 canonical = canonicalKeyForContact(*c);
@@ -322,7 +328,7 @@ void Store::mergeDuplicateDirectThreads() {
         const GroupBucket &b = it.value();
         const bool needsWork = b.members.size() > 1 ||
                                b.members.first().threadKey != b.canonicalKey ||
-                               b.members.first().title != b.bestTitle;
+                               b.members.first().phoneTitle != b.bestTitle;
         if (!needsWork)
             continue;
 
@@ -367,6 +373,17 @@ void Store::mergeDuplicateDirectThreads() {
                 bindText(moveMsg, 2, m.threadKey);
                 sqlite3_step(moveMsg);
                 sqlite3_finalize(moveMsg);
+            }
+            // Keep a name the user gave the conversation.
+            sqlite3_stmt *moveName = nullptr;
+            if (sqlite3_prepare_v2(m_db,
+                                   "INSERT OR IGNORE INTO thread_names(thread_key, name) "
+                                   "SELECT ?1, name FROM thread_names WHERE thread_key = ?2",
+                                   -1, &moveName, nullptr) == SQLITE_OK) {
+                bindText(moveName, 1, b.canonicalKey);
+                bindText(moveName, 2, m.threadKey);
+                sqlite3_step(moveName);
+                sqlite3_finalize(moveName);
             }
             sqlite3_stmt *delThread = nullptr;
             if (sqlite3_prepare_v2(m_db, "DELETE FROM threads WHERE thread_key = ?1", -1, &delThread, nullptr) == SQLITE_OK) {
@@ -1020,6 +1037,25 @@ bool Store::deleteThread(const QString &threadKey) {
     return ok;
 }
 
+bool Store::setThreadCustomName(const QString &threadKey, const QString &name) {
+    if (!m_db || threadKey.isEmpty())
+        return false;
+    const QString clean = name.simplified();
+    sqlite3_stmt *stmt = nullptr;
+    const char *sql = clean.isEmpty()
+                          ? "DELETE FROM thread_names WHERE thread_key = ?1"
+                          : "INSERT INTO thread_names(thread_key, name) VALUES (?1, ?2) "
+                            "ON CONFLICT(thread_key) DO UPDATE SET name = excluded.name";
+    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    bindText(stmt, 1, threadKey);
+    if (!clean.isEmpty())
+        bindText(stmt, 2, clean);
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
 qint64 Store::hiddenUptoMs(const QString &threadKey) const {
     if (!m_db || threadKey.isEmpty())
         return -1;
@@ -1098,13 +1134,15 @@ QVector<StoredThread> Store::listThreads(const QString &filter) const {
 
     const QString f = filter.trimmed();
     const char *sql = f.isEmpty()
-                          ? "SELECT thread_key, title, is_group, reply_addresses, group_confirmed, pinned, "
-                            "last_message_ms, last_preview, unread_count "
-                            "FROM threads ORDER BY pinned DESC, last_message_ms DESC"
-                          : "SELECT thread_key, title, is_group, reply_addresses, group_confirmed, pinned, "
-                            "last_message_ms, last_preview, unread_count "
-                            "FROM threads WHERE title LIKE ?1 OR last_preview LIKE ?1 OR reply_addresses LIKE ?1 "
-                            "ORDER BY pinned DESC, last_message_ms DESC";
+                          ? "SELECT t.thread_key, t.title, t.is_group, t.reply_addresses, t.group_confirmed, t.pinned, "
+                            "t.last_message_ms, t.last_preview, t.unread_count, n.name "
+                            "FROM threads t LEFT JOIN thread_names n ON n.thread_key = t.thread_key "
+                            "ORDER BY t.pinned DESC, t.last_message_ms DESC"
+                          : "SELECT t.thread_key, t.title, t.is_group, t.reply_addresses, t.group_confirmed, t.pinned, "
+                            "t.last_message_ms, t.last_preview, t.unread_count, n.name "
+                            "FROM threads t LEFT JOIN thread_names n ON n.thread_key = t.thread_key "
+                            "WHERE t.title LIKE ?1 OR n.name LIKE ?1 OR t.last_preview LIKE ?1 OR t.reply_addresses LIKE ?1 "
+                            "ORDER BY t.pinned DESC, t.last_message_ms DESC";
     sqlite3_stmt *stmt = nullptr;
     if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK)
         return out;
@@ -1122,6 +1160,11 @@ QVector<StoredThread> Store::listThreads(const QString &filter) const {
         t.lastMessageMs = sqlite3_column_int64(stmt, 6);
         t.lastPreview = colText(stmt, 7);
         t.unreadCount = sqlite3_column_int(stmt, 8);
+        t.phoneTitle = t.title;
+        if (const QString custom = colText(stmt, 9); !custom.isEmpty()) {
+            t.title = custom;
+            t.customTitle = true;
+        }
         t.subtitle = t.replyAddresses.join(", ");
         out.append(t);
     }
@@ -1134,8 +1177,9 @@ std::optional<StoredThread> Store::getThread(const QString &threadKey) const {
         return std::nullopt;
     sqlite3_stmt *stmt = nullptr;
     if (sqlite3_prepare_v2(m_db,
-                           "SELECT thread_key, title, is_group, reply_addresses, group_confirmed, pinned, "
-                           "last_message_ms, last_preview, unread_count FROM threads WHERE thread_key = ?1",
+                           "SELECT t.thread_key, t.title, t.is_group, t.reply_addresses, t.group_confirmed, t.pinned, "
+                           "t.last_message_ms, t.last_preview, t.unread_count, n.name "
+                           "FROM threads t LEFT JOIN thread_names n ON n.thread_key = t.thread_key WHERE t.thread_key = ?1",
                            -1, &stmt, nullptr) != SQLITE_OK)
         return std::nullopt;
     bindText(stmt, 1, threadKey);
@@ -1151,6 +1195,11 @@ std::optional<StoredThread> Store::getThread(const QString &threadKey) const {
         t.lastMessageMs = sqlite3_column_int64(stmt, 6);
         t.lastPreview = colText(stmt, 7);
         t.unreadCount = sqlite3_column_int(stmt, 8);
+        t.phoneTitle = t.title;
+        if (const QString custom = colText(stmt, 9); !custom.isEmpty()) {
+            t.title = custom;
+            t.customTitle = true;
+        }
         t.subtitle = t.replyAddresses.join(", ");
         res = t;
     }
@@ -1200,10 +1249,11 @@ QVector<SearchMatch> Store::searchMessages(const QString &query, int limit) cons
         return out;
     sqlite3_stmt *stmt = nullptr;
     const char *sql =
-        "SELECT m.id, m.thread_key, COALESCE(t.title, m.thread_key), m.direction, "
+        "SELECT m.id, m.thread_key, COALESCE(n.name, t.title, m.thread_key), m.direction, "
         "       m.sender_address, m.sender_name, m.body, m.timestamp_ms, m.read, m.status, m.map_handle "
         "FROM messages m "
         "LEFT JOIN threads t ON t.thread_key = m.thread_key "
+        "LEFT JOIN thread_names n ON n.thread_key = m.thread_key "
         "WHERE m.body LIKE ?1 "
         "ORDER BY m.timestamp_ms DESC, m.id DESC LIMIT ?2";
     if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK)

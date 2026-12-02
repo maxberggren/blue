@@ -110,5 +110,11 @@
   "Navigation": "Navigation",
   "App": "App",
   "Focus message input": "Fokusér beskedfelt",
-  "1. Open Settings → Bluetooth on your iPhone, then click Connect below.\n2. Tap (i) next to this computer under My Devices.\n3. Enable Show Notifications and Sync Contacts (All Contacts).": "1. Åbn Indstillinger → Bluetooth på din iPhone, og klik på Forbind nedenfor.\n2. Tryk på (i) ved siden af denne computer under Mine enheder.\n3. Slå Vis notifikationer og Synkroniser kontakter (Alle kontakter) til."
+  "1. Open Settings → Bluetooth on your iPhone, then click Connect below.\n2. Tap (i) next to this computer under My Devices.\n3. Enable Show Notifications and Sync Contacts (All Contacts).": "1. Åbn Indstillinger → Bluetooth på din iPhone, og klik på Forbind nedenfor.\n2. Tryk på (i) ved siden af denne computer under Mine enheder.\n3. Slå Vis notifikationer og Synkroniser kontakter (Alle kontakter) til.",
+  "Rename…": "Omdøb…",
+  "Enter to save · leave empty to use “%1” from your iPhone": "Enter for at gemme · lad feltet være tomt for at bruge “%1” fra din iPhone",
+  "Enter to save · Esc to cancel": "Enter for at gemme · Esc for at annullere",
+  "Reply": "Svar",
+  "Reply not sent": "Svaret blev ikke sendt",
+  "Confirm the group recipients in Blue before replying.": "Bekræft gruppens modtagere i Blue, før du svarer."
 }

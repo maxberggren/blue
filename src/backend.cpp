@@ -513,6 +513,30 @@ void Backend::chooseContactName(const QString &threadKey, const QString &name) {
         selectThread(m_store.resolveDirectThreadKey(addr));
 }
 
+void Backend::renameThread(const QString &threadKey, const QString &name) {
+    if (threadKey.isEmpty())
+        return;
+    const auto t = m_store.getThread(threadKey);
+    // Typing the phone's name again just goes back to following the phone.
+    const QString clean = name.simplified();
+    m_store.setThreadCustomName(threadKey, t && clean == t->phoneTitle ? QString() : clean);
+    reloadThreads();
+    if (threadKey == m_activeThreadKey) {
+        m_activeThread = m_store.getThread(threadKey);
+        emit activeThreadChanged();
+    }
+}
+
+QString Backend::phoneNameForThread(const QString &threadKey) const {
+    const auto t = m_store.getThread(threadKey);
+    return t ? t->phoneTitle : QString();
+}
+
+bool Backend::threadHasCustomName(const QString &threadKey) const {
+    const auto t = m_store.getThread(threadKey);
+    return t && t->customTitle;
+}
+
 void Backend::deleteActiveThread() {
     deleteThread(m_activeThreadKey);
 }
@@ -948,6 +972,9 @@ void Backend::onIncomingMessage(const IncomingMessage &msg) {
     if (!msg.fromBackfill && !msg.read && isRecent && m_notificationsEnabled &&
         (!m_windowFocused || threadKey != m_activeThreadKey)) {
         if (m_transport) {
+            // Use the name the user gave the conversation, if any.
+            if (const auto stored = m_store.getThread(threadKey); stored && !stored->title.isEmpty())
+                threadTitle = stored->title;
             const QStringList parts = threadTitle.trimmed().split(' ', Qt::SkipEmptyParts);
             QString initials = QStringLiteral("#");
             if (parts.size() >= 2 && parts[0][0].isLetter() && parts[1][0].isLetter())

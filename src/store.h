@@ -20,7 +20,9 @@ struct StoredContact {
 
 struct StoredThread {
     QString threadKey;
-    QString title;
+    QString title;        // what the app shows: the user's own name if set, else phoneTitle
+    QString phoneTitle;   // from the iPhone's contacts / group name
+    bool customTitle = false;
     QString subtitle;
     bool isGroup = false;
     QStringList replyAddresses;
@@ -122,6 +124,9 @@ public:
     // ignored, and it only comes back with a newer message or when the user
     // writes to it again.
     bool deleteThread(const QString &threadKey);
+    // A name the user gave this conversation in Blue; overrides the phone's.
+    // An empty name goes back to the phone's.
+    bool setThreadCustomName(const QString &threadKey, const QString &name);
     qint64 hiddenUptoMs(const QString &threadKey) const; // -1 when not hidden
     void unhideThread(const QString &threadKey);
     bool ensureDirectThread(const QString &address, const QString &displayName, QString *threadKeyOut);

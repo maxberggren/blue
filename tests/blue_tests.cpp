@@ -300,6 +300,51 @@ private slots:
         QCOMPARE(store.listThreads().size(), 1);
     }
 
+    void storeRemembersLocalNamesOverPhoneNames() {
+        QTemporaryDir dir;
+        blue::Store store;
+        QString err;
+        QVERIFY2(store.open(dir.filePath("test.db"), &err), qPrintable(err));
+
+        // Before contacts sync, iMessages from the Apple ID email are their own conversation.
+        const QString addrKey = store.resolveDirectThreadKey("maja@example.com");
+        bool inserted = false;
+        QVERIFY(store.recordIncomingMessage(addrKey, "maja@example.com", false, {"maja@example.com"}, "maja@example.com", "",
+                                            "Hej", 100000, true, "h1", &inserted));
+        QVERIFY(store.setThreadCustomName(addrKey, "  Djuret  "));
+        QCOMPARE(store.getThread(addrKey)->title, QString("Djuret"));
+        QVERIFY(store.getThread(addrKey)->customTitle);
+
+        // Contacts sync merges it into the contact's conversation; the name follows,
+        // and the phone's name is kept underneath.
+        QVector<blue::ContactRecord> contacts;
+        contacts.append({"Maja Lind", {}, {{"+46 70 555 0142", "+46705550142", "phone", "iPhone"},
+                                           {"maja@example.com", "maja@example.com", "email", "Apple ID"}}});
+        QVERIFY(store.replaceContacts(contacts));
+        const QString key = store.resolveDirectThreadKey("+46705550142");
+        QCOMPARE(store.resolveDirectThreadKey("maja@example.com"), key);
+        QVERIFY(key != addrKey); // the conversation really moved
+        const auto t = store.getThread(key);
+        QVERIFY(t.has_value());
+        QCOMPARE(t->title, QString("Djuret"));
+        QCOMPARE(t->phoneTitle, QString("Maja Lind"));
+        QCOMPARE(store.listThreads().size(), 1);
+        QCOMPARE(store.listThreads("djur").size(), 1);
+        QCOMPARE(store.searchMessages("Hej").first().threadTitle, QString("Djuret"));
+
+        // New messages and a restart keep it.
+        QVERIFY(store.recordIncomingMessage(key, "Maja Lind", false, {"+46705550142"}, "+46705550142", "Maja Lind",
+                                            "Igen", 200000, true, "h2", &inserted));
+        store.close();
+        QVERIFY(store.open(dir.filePath("test.db"), &err));
+        QCOMPARE(store.getThread(key)->title, QString("Djuret"));
+
+        // Clearing goes back to the phone's name.
+        QVERIFY(store.setThreadCustomName(key, ""));
+        QCOMPARE(store.getThread(key)->title, QString("Maja Lind"));
+        QVERIFY(!store.getThread(key)->customTitle);
+    }
+
     void storeResolvesNumbersSharedBySeveralContacts() {
         QTemporaryDir dir;
         blue::Store store;

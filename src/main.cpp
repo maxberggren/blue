@@ -60,7 +60,7 @@ void usage(FILE *out) {
         "                                                Sync inbox and/or contacts from iPhone\n"
         "  watch [--json]                                Stream incoming messages live (NDJSON with --json)\n"
         "  mcp [--allow-send]                            Run an MCP (Model Context Protocol) JSON-RPC stdio server\n"
-        "  screenshot <out.png> [--live-theme] [--setup] [--new-chat] [--help-overlay] [--lang CODE] [--size WxH] [--zoom Z] [--menu thread]\n"
+        "  screenshot <out.png> [--live-theme] [--setup] [--new-chat] [--help-overlay] [--lang CODE] [--size WxH] [--zoom Z] [--menu thread|rename]\n"
         "                                                Render the window offscreen with demo data\n"
         "  skill install                                 Install the Blue agent skill to ~/.agents/skills/blue-messages/\n"
         "\n"
@@ -920,6 +920,9 @@ int cmdScreenshot(int argc, char **argv) {
                 QMetaObject::invokeMethod(popup, "open");
             }
         }
+        if (std::strcmp(menu, "rename") == 0)
+            if (auto *edit = window->findChild<QObject *>(QStringLiteral("titleEdit")))
+                QMetaObject::invokeMethod(edit, "begin");
     }
 
     QEventLoop loop;
@@ -981,7 +984,7 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.2.4");
+    app.setApplicationVersion("0.2.5");
     // The Wayland app_id must match the installed .desktop file for the dock icon.
     app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
                                ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue-messages"));

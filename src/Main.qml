@@ -27,7 +27,7 @@ ApplicationWindow {
     property bool atBottom: true
 
     readonly property bool typingFocused: searchField.inputActiveFocus || composer.activeFocus ||
-                                          rosterField.activeFocus || setupVisible || newChatVisible
+                                          rosterField.activeFocus || titleEdit.activeFocus || setupVisible || newChatVisible
     readonly property bool narrow: rootFocus.width < 760
     property bool zoomBadgeVisible: false
 
@@ -113,7 +113,8 @@ ApplicationWindow {
         sequence: "Escape"
         context: Qt.ApplicationShortcut
         onActivated: {
-            if (avatarCropLoader.item && avatarCropLoader.item.open) avatarCropLoader.item.open = false
+            if (titleEdit.editing) titleEdit.cancel()
+            else if (avatarCropLoader.item && avatarCropLoader.item.open) avatarCropLoader.item.open = false
             else if (win.confirmDeleteKey.length > 0) win.confirmDeleteKey = ""
             else if (win.helpVisible) win.helpVisible = false
             else if (win.newChatVisible) win.newChatVisible = false
@@ -398,6 +399,52 @@ ApplicationWindow {
                         const k = threadMenu.targetKey
                         threadMenu.close()
                         backend.togglePinThread(k)
+                    }
+                }
+            }
+
+            // Rename
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 32
+                radius: theme.smallRadius
+                color: renameArea.containsMouse ? theme.surfaceHover : "transparent"
+                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 9
+
+                    Image {
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 28
+                        sourceSize.height: 28
+                        smooth: true
+                        source: "image://icon/pencil/" + theme.hex(theme.textSecondary)
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Rename…")
+                        font.pixelSize: 12
+                        color: theme.textPrimary
+                    }
+                }
+
+                MouseArea {
+                    id: renameArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        const k = threadMenu.targetKey
+                        threadMenu.close()
+                        backend.selectThread(k)
+                        Qt.callLater(titleEdit.begin)
                     }
                 }
             }
@@ -1370,18 +1417,131 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     spacing: 1
 
-                                    Label {
+                                    // Name: click it (or Rename… in the conversation menu) to give
+                                    // this conversation your own name. Blue remembers it; clearing it
+                                    // goes back to the name from the iPhone.
+                                    Item {
                                         Layout.fillWidth: true
-                                        text: backend.activeThreadTitle
-                                        elide: Text.ElideRight
-                                        font.pixelSize: 15
-                                        font.weight: Font.DemiBold
-                                        color: theme.textPrimary
+                                        implicitHeight: 22
+
+                                        RowLayout {
+                                            visible: !titleEdit.editing
+                                            anchors.left: parent.left
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: Math.min(implicitWidth, parent.width)
+                                            spacing: 6
+
+                                            Label {
+                                                Layout.fillWidth: true
+                                                Layout.maximumWidth: implicitWidth
+                                                text: backend.activeThreadTitle
+                                                elide: Text.ElideRight
+                                                font.pixelSize: 15
+                                                font.weight: Font.DemiBold
+                                                color: theme.textPrimary
+                                            }
+                                            Image {
+                                                Layout.preferredWidth: 12
+                                                Layout.preferredHeight: 12
+                                                opacity: titleHover.containsMouse ? 0.9 : 0.0
+                                                Behavior on opacity { NumberAnimation { duration: 100 } }
+                                                sourceSize.width: 24
+                                                sourceSize.height: 24
+                                                source: "image://icon/pencil/" + theme.hex(theme.textSecondary)
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: titleHover
+                                            visible: !titleEdit.editing
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.IBeamCursor
+                                            onClicked: titleEdit.begin()
+                                        }
+
+                                        Rectangle {
+                                            visible: titleEdit.editing
+                                            x: -7
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: Math.min(parent.width + 7,
+                                                            Math.max(220, Math.max(titleEdit.contentWidth, titleHint.implicitWidth) + 24))
+                                            height: 28
+                                            radius: theme.smallRadius
+                                            color: theme.surface
+                                            border.color: theme.accent
+                                            border.width: 1
+
+                                            Label {
+                                                id: titleHint
+                                                anchors.fill: titleEdit
+                                                verticalAlignment: Text.AlignVCenter
+                                                visible: titleEdit.text.length === 0
+                                                text: titleEdit.phoneName
+                                                font: titleEdit.font
+                                                color: theme.textMuted
+                                            }
+
+                                            TextInput {
+                                                id: titleEdit
+                                                objectName: "titleEdit"
+                                                property bool editing: false
+                                                property string editKey: ""
+                                                property string phoneName: ""
+                                                function begin() {
+                                                    editKey = backend.activeThreadKey
+                                                    phoneName = backend.phoneNameForThread(editKey)
+                                                    text = backend.activeThreadTitle
+                                                    editing = true
+                                                    forceActiveFocus()
+                                                    selectAll()
+                                                }
+                                                function commit() {
+                                                    if (!editing)
+                                                        return
+                                                    editing = false
+                                                    backend.renameThread(editKey, text)
+                                                    rootFocus.forceActiveFocus()
+                                                }
+                                                function cancel() {
+                                                    editing = false
+                                                    rootFocus.forceActiveFocus()
+                                                }
+
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 7
+                                                anchors.rightMargin: 7
+                                                verticalAlignment: TextInput.AlignVCenter
+                                                clip: true
+                                                font.family: theme.fontFamily
+                                                font.pixelSize: 15
+                                                font.weight: Font.DemiBold
+                                                color: theme.textPrimary
+                                                selectionColor: theme.accent
+                                                selectedTextColor: theme.accentForeground
+                                                selectByMouse: true
+                                                onAccepted: commit()
+                                                onActiveFocusChanged: if (!activeFocus && editing) commit()
+                                                Connections {
+                                                    target: backend
+                                                    // Switching conversation while editing saves the edit
+                                                    // to the conversation it was made in.
+                                                    function onActiveThreadChanged() {
+                                                        if (titleEdit.editing && backend.activeThreadKey !== titleEdit.editKey)
+                                                            titleEdit.commit()
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
 
                                     Label {
                                         Layout.fillWidth: true
-                                        text: backend.activeThreadSubtitle
+                                        text: titleEdit.editing
+                                              ? (titleEdit.phoneName.length > 0
+                                                 ? qsTr("Enter to save · leave empty to use “%1” from your iPhone").arg(titleEdit.phoneName)
+                                                 : qsTr("Enter to save · Esc to cancel"))
+                                              : backend.activeThreadSubtitle
                                         elide: Text.ElideRight
                                         font.pixelSize: 11
                                         color: theme.textSecondary

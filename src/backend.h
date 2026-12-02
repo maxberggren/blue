@@ -155,6 +155,10 @@ public:
     // unless there is more than one to choose between).
     Q_INVOKABLE QStringList contactNameChoices(const QString &threadKey) const;
     Q_INVOKABLE void chooseContactName(const QString &threadKey, const QString &name);
+    // Local name for a conversation, remembered by Blue; empty goes back to the phone's name.
+    Q_INVOKABLE void renameThread(const QString &threadKey, const QString &name);
+    Q_INVOKABLE QString phoneNameForThread(const QString &threadKey) const;
+    Q_INVOKABLE bool threadHasCustomName(const QString &threadKey) const;
     Q_INVOKABLE void deleteActiveThread();
     Q_INVOKABLE void deleteThread(const QString &threadKey);
 

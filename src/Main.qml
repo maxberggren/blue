@@ -1952,7 +1952,15 @@ ApplicationWindow {
                                                         readOnly: true
                                                         selectByMouse: true
                                                         wrapMode: TextEdit.Wrap
-                                                        text: body
+                                                        // Links show as short blue "🔗 host/path" labels (full URL on hover).
+                                                        readonly property string fullText: body
+                                                        readonly property string linkColor: outgoing
+                                                            ? (Qt.color(theme.accentForeground).hslLightness < 0.5 ? "#0b47a3" : "#cfe2ff")
+                                                            : (theme.isLight ? "#0a62d4" : "#5aaeff")
+                                                        readonly property string richBody: backend.linkify(body, linkColor)
+                                                        readonly property bool hasLinks: richBody.length > 0
+                                                        textFormat: hasLinks ? TextEdit.RichText : TextEdit.PlainText
+                                                        text: hasLinks ? richBody : body
                                                         color: outgoing ? theme.accentForeground : theme.textPrimary
                                                         selectionColor: outgoing ? "#33000000" : theme.accent
                                                         font.family: theme.fontFamily
@@ -1961,19 +1969,72 @@ ApplicationWindow {
 
                                                     MouseArea {
                                                         id: bubbleArea
+                                                        property string hoverLink: ""
                                                         anchors.fill: parent
                                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                                        cursorShape: selecting ? Qt.PointingHandCursor : Qt.IBeamCursor
+                                                        hoverEnabled: msgText.hasLinks
+                                                        cursorShape: (selecting || hoverLink.length > 0) ? Qt.PointingHandCursor : Qt.IBeamCursor
+                                                        onPositionChanged: function(mouse) { hoverLink = linkUnder(mouse) }
+                                                        onExited: hoverLink = ""
+                                                        // Full address under the bubble while hovering a link.
+                                                        Loader {
+                                                            active: bubbleArea.hoverLink.length > 0
+                                                            sourceComponent: ToolTip {
+                                                                parent: bubbleArea
+                                                                visible: true
+                                                                delay: 350
+                                                                x: 0
+                                                                y: bubbleArea.height + 4
+                                                                scale: backend.uiZoom
+                                                                transformOrigin: Popup.TopLeft
+                                                                padding: 0
+                                                                margins: 8
+                                                                width: Math.min(implicitContentWidth, 440)
+                                                                enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 80 } }
+                                                                exit: null
+                                                                background: Rectangle {
+                                                                    radius: theme.smallRadius
+                                                                    color: theme.elevated
+                                                                    border.color: theme.border
+                                                                    border.width: 1
+                                                                }
+                                                                contentItem: Label {
+                                                                    leftPadding: 8; rightPadding: 8; topPadding: 5; bottomPadding: 5
+                                                                    text: bubbleArea.hoverLink
+                                                                    wrapMode: Text.WrapAnywhere
+                                                                    maximumLineCount: 3
+                                                                    elide: Text.ElideRight
+                                                                    font.pixelSize: 11
+                                                                    color: theme.textSecondary
+                                                                }
+                                                            }
+                                                        }
                                                         onPressed: function(mouse) {
                                                             if (mouse.button === Qt.RightButton) {
                                                                 const p = mapToItem(msgText, mouse.x, mouse.y)
                                                                 textMenu.openFor(msgText, p.x, p.y, messageId, selected)
                                                             } else if (wantsPick(mouse)) {
                                                                 pick(mouse)
+                                                            } else if (linkUnder(mouse).length > 0) {
+                                                                pressedLink = linkUnder(mouse) // opened on release
                                                             } else {
                                                                 mouse.accepted = false // plain click: select text as usual
                                                             }
                                                         }
+                                                        property string pressedLink: ""
+                                                        function linkUnder(mouse) {
+                                                            if (!msgText.hasLinks)
+                                                                return ""
+                                                            const p = mapToItem(msgText, mouse.x, mouse.y)
+                                                            return msgText.linkAt(p.x, p.y)
+                                                        }
+                                                        onReleased: function(mouse) {
+                                                            const l = pressedLink
+                                                            pressedLink = ""
+                                                            if (l.length > 0 && linkUnder(mouse) === l)
+                                                                Qt.openUrlExternally(l)
+                                                        }
+                                                        onCanceled: pressedLink = ""
                                                     }
                                                 }
 

@@ -32,6 +32,8 @@ Popup {
     // Set when opened on a message bubble: adds Select message / Copy selected.
     property real messageId: -1
     property bool messageSelected: false
+    // The link under the click, when it was on one.
+    property string link: ""
     readonly property bool onMessage: messageId >= 0
 
     function openFor(item, px, py, msgId, msgSelected) {
@@ -42,11 +44,13 @@ Popup {
         // remember it so the chosen action applies to what was selected.
         selStart = item.selectionStart
         selEnd = item.selectionEnd
+        link = item.linkAt ? item.linkAt(px, py) : ""
         const p = item.mapToItem(parent, px, py)
         // implicitHeight is not laid out until first shown, so compute it:
         // editable = 5 rows + separator, read-only = 2 rows (32px rows, no spacing).
         const msgRows = messageId < 0 ? 0 : (5 + 32 + (backend.selectedMessageCount > 0 ? 32 : 0))
-        const h = !item.readOnly ? (5 * 32 + 5 + 8) : (2 * 32 + 8 + msgRows)
+        const linkRows = link.length > 0 ? (2 * 32 + 5) : 0
+        const h = !item.readOnly ? (5 * 32 + 5 + 8) : (2 * 32 + 8 + msgRows + linkRows)
         anchorY = p.y
         x = Math.max(8, Math.min(p.x, parent.width - width - 8))
         y = placeY(h)
@@ -156,6 +160,37 @@ Popup {
         spacing: 0
 
         MenuRow {
+            visible: menu.link.length > 0
+            label: qsTr("Open link")
+            iconName: "link"
+            onTriggered: {
+                const l = menu.link
+                menu.close()
+                Qt.openUrlExternally(l)
+            }
+        }
+
+        MenuRow {
+            visible: menu.link.length > 0
+            label: qsTr("Copy link")
+            iconName: "copy"
+            onTriggered: {
+                const l = menu.link
+                menu.close()
+                backend.copyText(l)
+            }
+        }
+
+        Rectangle {
+            visible: menu.link.length > 0
+            Layout.fillWidth: true
+            Layout.topMargin: 2
+            Layout.bottomMargin: 2
+            implicitHeight: 1
+            color: theme.borderSubtle
+        }
+
+        MenuRow {
             visible: menu.editable
             label: qsTr("Undo")
             shortcut: "Ctrl+Z"
@@ -189,6 +224,9 @@ Popup {
             onTriggered: menu.run(function(t) {
                 if (t.selectionEnd > t.selectionStart) {
                     t.copy()
+                } else if (t.fullText !== undefined) {
+                    // Bubbles with links show short labels; copy the real text.
+                    backend.copyText(t.fullText)
                 } else {
                     t.selectAll()
                     t.copy()

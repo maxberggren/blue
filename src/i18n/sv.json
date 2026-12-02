@@ -121,6 +121,8 @@
   "%n selected": { "one": "%n markerat", "other": "%n markerade" },
   "Copy %n selected": { "one": "Kopiera %n markerat meddelande", "other": "Kopiera %n markerade meddelanden" },
   "Select message": "Markera meddelande",
+  "Open link": "Öppna länk",
+  "Copy link": "Kopiera länk",
   "Deselect message": "Avmarkera meddelande",
   "Me": "Jag",
   "Copy": "Kopiera",

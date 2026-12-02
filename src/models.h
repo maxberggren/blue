@@ -51,6 +51,13 @@ struct ClipboardTranscript {
 ClipboardTranscript formatTranscript(const QVector<StoredMessage> &messages, bool isGroup,
                                      const QString &directName, const QString &meLabel);
 
+// Turns web links in a message into short, clickable rich-text links
+// (link icon + "host/path…", like Slack). Returns an empty string when the
+// text has no links, so plain messages stay plain text.
+QString linkifyMessage(const QString &text, const QString &linkColor, const QString &iconSource);
+// "https://www.kappahl.com/sv-se/barn/x?utm=…" → "kappahl.com/sv-se/barn/x"
+QString shortLinkLabel(const QString &url, int maxChars = 42);
+
 class MessageListModel : public QAbstractListModel {
     Q_OBJECT
 

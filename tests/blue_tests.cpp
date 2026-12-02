@@ -346,6 +346,28 @@ private slots:
         QVERIFY(!store.getThread(key)->customTitle);
     }
 
+    void linksBecomeShortClickableLabels() {
+        QCOMPARE(blue::shortLinkLabel("https://www.kappahl.com/sv-se/barn/tomtedrakter--luciaklader/884965"),
+                 QString("kappahl.com/sv-se/barn/tomtedrakter--luci\u2026"));
+        QCOMPARE(blue::shortLinkLabel("https://maps.example.org/place/x/?utm_source=a#frag"),
+                 QString("maps.example.org/place/x"));
+        QCOMPARE(blue::shortLinkLabel("www.example.com"), QString("example.com"));
+
+        QVERIFY(blue::linkifyMessage("No links here, just 3.5 apples.", "#00f", "i").isEmpty());
+
+        const QString html = blue::linkifyMessage(
+            "See <b>this</b>: https://example.com/a?q=1&r=2. And (www.foo.org/bar).", "#00f", "image://icon/link/00f");
+        // Full URL (query kept) in the href, sentence punctuation left outside.
+        QVERIFY(html.contains("href=\"https://example.com/a?q=1&amp;r=2\""));
+        QVERIFY(html.contains("example.com/a</a>. And ("));
+        QVERIFY(html.contains("href=\"https://www.foo.org/bar\""));
+        QVERIFY(html.contains("foo.org/bar</a>)."));
+        // Message text is escaped, not interpreted.
+        QVERIFY(html.contains("See &lt;b&gt;this&lt;/b&gt;:"));
+        QVERIFY(html.contains("image://icon/link/00f"));
+        QVERIFY(blue::linkifyMessage("a\nhttps://x.se/y", "#00f", "i").startsWith("a<br><a "));
+    }
+
     void messageSelectionCopiesAReadableTranscript() {
         auto msg = [](qint64 id, const char *dir, const char *sender, const char *body, QDateTime when) {
             blue::StoredMessage m;

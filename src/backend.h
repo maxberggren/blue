@@ -166,6 +166,8 @@ public:
     Q_INVOKABLE bool sendText(const QString &body);
     Q_INVOKABLE bool retryMessage(qint64 messageId, const QString &body);
     Q_INVOKABLE void copyText(const QString &text);
+    // Rich text with short clickable links, or "" when the text has none.
+    Q_INVOKABLE QString linkify(const QString &text, const QString &color) const;
     // Selecting messages (Ctrl/Shift+click, Ctrl+A) and copying them as a
     // readable transcript (Ctrl+C).
     int selectedMessageCount() const { return m_messagesModel.selectedCount(); }

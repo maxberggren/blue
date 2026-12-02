@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.13" date="2026-12-02">
+      <description><p>Links in messages are short, blue and clickable, with the full address on hover and Open link / Copy link on right-click.</p></description>
+    </release>
     <release version="0.2.12" date="2026-12-02">
       <description><p>Clicking anywhere outside a name you are editing saves it and closes the editor.</p></description>
     </release>

@@ -196,6 +196,13 @@ void Backend::loadDemoData() {
                                   QStringLiteral("Are we still on for coffee at 15:00?"), minsAgo(48), true, QStringLiteral("demo-1"));
     m_store.recordOutgoingMessage(majaKey, QStringLiteral("Maja Lind"), false, {QStringLiteral("+46705550142")},
                                   QStringLiteral("Yes! Heading out in ten minutes."), minsAgo(44), QStringLiteral("sent"));
+    m_store.recordIncomingMessage(majaKey, QStringLiteral("Maja Lind"), false, {QStringLiteral("+46705550142")},
+                                  QStringLiteral("+46705550142"), QStringLiteral("Maja Lind"),
+                                  QStringLiteral("This is the place: https://www.example.com/sv-se/cafes/stockholm/sodermalm-window-table/884965?utm_source=share&utm_medium=ios"),
+                                  minsAgo(40), true, QStringLiteral("demo-1b"));
+    m_store.recordOutgoingMessage(majaKey, QStringLiteral("Maja Lind"), false, {QStringLiteral("+46705550142")},
+                                  QStringLiteral("Nice! Parking is here https://maps.example.org/place/ringvagen-12 (cheap after 18)."),
+                                  minsAgo(30), QStringLiteral("sent"));
     m_store.recordIncomingMessage(majaKey, QStringLiteral("Maja Lind"), false, {QStringLiteral("maja@example.com")},
                                   QStringLiteral("maja@example.com"), QStringLiteral("Maja Lind"),
                                   QStringLiteral("Perfect, I grabbed a table by the window. See you soon!"), minsAgo(4), true, QStringLiteral("demo-2"));
@@ -1065,6 +1072,12 @@ QString Backend::formatThreadTime(qint64 epochMs) const {
     if (dt.date().daysTo(today) < 7)
         return loc.dayName(dt.date().dayOfWeek(), QLocale::ShortFormat);
     return loc.toString(dt.date(), QLocale::ShortFormat);
+}
+
+QString Backend::linkify(const QString &text, const QString &color) const {
+    QString hex = color;
+    hex.remove(QLatin1Char('#'));
+    return linkifyMessage(text, QLatin1Char('#') + hex, QStringLiteral("image://icon/link/") + hex);
 }
 
 } // namespace blue

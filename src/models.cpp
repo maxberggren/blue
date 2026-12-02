@@ -2,9 +2,86 @@
 
 #include <QDateTime>
 #include <QLocale>
+#include <QRegularExpression>
 #include <QSet>
+#include <QUrl>
 
 namespace blue {
+
+namespace {
+const QRegularExpression &linkPattern() {
+    static const QRegularExpression re(
+        QStringLiteral(R"((?:https?://|www\.)[^\s<>"]+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return re;
+}
+
+// Sentence punctuation right after a link isn't part of it; a closing
+// bracket only is when the link has the matching opening one.
+QString trimLinkEnd(QString url) {
+    while (!url.isEmpty()) {
+        const QChar c = url.back();
+        if (QStringLiteral(".,;:!?'\u2019\u201d*").contains(c)) {
+            url.chop(1);
+        } else if (c == QLatin1Char(')') && url.count(QLatin1Char('(')) < url.count(QLatin1Char(')'))) {
+            url.chop(1);
+        } else if (c == QLatin1Char(']') && url.count(QLatin1Char('[')) < url.count(QLatin1Char(']'))) {
+            url.chop(1);
+        } else {
+            break;
+        }
+    }
+    return url;
+}
+
+QString escapeText(const QString &text) {
+    return text.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+}
+} // namespace
+
+QString shortLinkLabel(const QString &url, int maxChars) {
+    const QUrl u = QUrl::fromUserInput(url);
+    QString host = u.host();
+    if (host.startsWith(QStringLiteral("www."), Qt::CaseInsensitive))
+        host = host.mid(4);
+    if (host.isEmpty())
+        return url.left(maxChars);
+    QString path = u.path(QUrl::FullyDecoded);
+    while (path.endsWith(QLatin1Char('/')))
+        path.chop(1);
+    QString label = host + path;
+    if (label.size() > maxChars)
+        label = label.left(maxChars - 1).trimmed() + QChar(0x2026);
+    return label;
+}
+
+QString linkifyMessage(const QString &text, const QString &linkColor, const QString &iconSource) {
+    QString out;
+    qsizetype last = 0;
+    bool any = false;
+    auto it = linkPattern().globalMatch(text);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        const QString url = trimLinkEnd(m.captured(0));
+        if (url.size() < 8)
+            continue;
+        any = true;
+        out += escapeText(text.mid(last, m.capturedStart() - last));
+        QString href = url;
+        if (!href.contains(QStringLiteral("://")))
+            href.prepend(QStringLiteral("https://"));
+        out += QStringLiteral("<a href=\"%1\" style=\"color:%2; text-decoration:none\">"
+                              "<img src=\"%3\" width=\"13\" height=\"13\" style=\"vertical-align:middle\">"
+                              "&#8201;%4</a>")
+                   .arg(href.toHtmlEscaped(), linkColor, iconSource, shortLinkLabel(url).toHtmlEscaped());
+        last = m.capturedStart() + url.size();
+    }
+    if (!any)
+        return {};
+    out += escapeText(text.mid(last));
+    return out;
+}
+
 
 namespace {
 

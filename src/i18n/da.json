@@ -121,6 +121,8 @@
   "%n selected": { "one": "%n valgt", "other": "%n valgte" },
   "Copy %n selected": { "one": "Kopiér %n valgt besked", "other": "Kopiér %n valgte beskeder" },
   "Select message": "Vælg besked",
+  "Open link": "Åbn link",
+  "Copy link": "Kopiér link",
   "Deselect message": "Fravælg besked",
   "Me": "Mig",
   "Copy": "Kopiér",

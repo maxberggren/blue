@@ -1391,6 +1391,8 @@ void BluezTransport::startPbapPull() {
 }
 
 void BluezTransport::finishPbapPull(bool ok, const QString &error) {
+    if (!m_pbapPullInFlight && m_pbapTempFile.isEmpty())
+        return;
     m_pbapGraceTimer.stop();
     const QString file = m_pbapTempFile;
     m_pbapTempFile.clear();
@@ -1399,10 +1401,10 @@ void BluezTransport::finishPbapPull(bool ok, const QString &error) {
     m_status.syncingContacts = false;
     emit statusChanged();
 
-    if (!ok) {
+    if (!ok || file.isEmpty()) {
         if (!file.isEmpty())
             QFile::remove(file);
-        if (!error.isEmpty())
+        if (!ok && !error.isEmpty())
             emit notice(tr("Contact sync failed: %1").arg(error));
         return;
     }

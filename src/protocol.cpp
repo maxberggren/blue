@@ -315,6 +315,22 @@ ParsedBMessage parseBMessage(const QByteArray &raw) {
     return result;
 }
 
+namespace {
+// QTimeZone::UTC / LocalTime / fromSecondsAheadOfUtc arrived in Qt 6.5;
+// Ubuntu 24.04 and other LTS distros ship Qt 6.4.
+QDateTime makeDateTime(const QDate &d, const QTime &t, int offsetSeconds, bool local) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    if (local)
+        return QDateTime(d, t, QTimeZone::LocalTime);
+    return QDateTime(d, t, offsetSeconds == 0 ? QTimeZone(QTimeZone::UTC) : QTimeZone::fromSecondsAheadOfUtc(offsetSeconds));
+#else
+    if (local)
+        return QDateTime(d, t, Qt::LocalTime);
+    return QDateTime(d, t, Qt::OffsetFromUTC, offsetSeconds);
+#endif
+}
+} // namespace
+
 qint64 parseMapTimestamp(const QString &raw) {
     const QString s = raw.trimmed();
     if (s.isEmpty())
@@ -327,13 +343,13 @@ qint64 parseMapTimestamp(const QString &raw) {
         const QTime t(m.captured(4).toInt(), m.captured(5).toInt(), m.captured(6).toInt());
         const QString tz = m.captured(7);
         if (tz == "Z")
-            return QDateTime(d, t, QTimeZone::UTC).toMSecsSinceEpoch();
+            return makeDateTime(d, t, 0, false).toMSecsSinceEpoch();
         if (tz.size() == 5) {
             const int sign = tz[0] == '-' ? -1 : 1;
             const int offset = sign * (tz.mid(1, 2).toInt() * 3600 + tz.mid(3, 2).toInt() * 60);
-            return QDateTime(d, t, QTimeZone::fromSecondsAheadOfUtc(offset)).toMSecsSinceEpoch();
+            return makeDateTime(d, t, offset, false).toMSecsSinceEpoch();
         }
-        return QDateTime(d, t, QTimeZone::LocalTime).toMSecsSinceEpoch();
+        return makeDateTime(d, t, 0, true).toMSecsSinceEpoch();
     }
 
     const QDateTime iso = QDateTime::fromString(s, Qt::ISODate);
@@ -343,7 +359,7 @@ qint64 parseMapTimestamp(const QString &raw) {
 }
 
 QString formatMapTimestamp(qint64 epochMs) {
-    return QDateTime::fromMSecsSinceEpoch(epochMs, QTimeZone::LocalTime).toString("yyyyMMdd'T'HHmmss");
+    return QDateTime::fromMSecsSinceEpoch(epochMs).toLocalTime().toString("yyyyMMdd'T'HHmmss");
 }
 
 QVector<ContactRecord> parseVCardStream(const QByteArray &data) {

@@ -1,0 +1,38 @@
+app-id: io.github.maxberggren.Blue
+runtime: org.kde.Platform
+runtime-version: '6.10'
+sdk: org.kde.Sdk
+command: blue
+rename-desktop-file: blue.desktop
+rename-icon: blue
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # BlueZ (pairing, device state, ANCS over BLE) on the system bus.
+  - --system-talk-name=org.bluez
+  # BlueZ OBEX daemon (Messages via MAP, contacts via PBAP) on the session bus.
+  # It runs on the host and exchanges files through $XDG_RUNTIME_DIR/app/<id>.
+  - --talk-name=org.bluez.obex
+  - --talk-name=org.freedesktop.Notifications
+  # Follow the Omarchy theme and language when present (read-only).
+  - --filesystem=xdg-config/omarchy:ro
+  - --filesystem=~/.local/state/omarchy:ro
+modules:
+  - name: blue
+    buildsystem: simple
+    build-commands:
+      - qmake6 blue.pro || qmake blue.pro
+      - make -j${FLATPAK_BUILDER_N_JOBS}
+      - install -Dm755 blue ${FLATPAK_DEST}/bin/blue
+      - install -Dm644 packaging/linux/blue.desktop ${FLATPAK_DEST}/share/applications/blue.desktop
+      - install -Dm644 packaging/linux/blue.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/blue.svg
+      - install -Dm644 packaging/linux/io.github.maxberggren.Blue.metainfo.xml ${FLATPAK_DEST}/share/metainfo/io.github.maxberggren.Blue.metainfo.xml
+      - install -Dm644 LICENSE ${FLATPAK_DEST}/share/licenses/io.github.maxberggren.Blue/LICENSE
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - build
+          - .git

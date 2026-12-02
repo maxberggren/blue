@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QDBusVariant>
 #include <QFileSystemWatcher>
 #include <QObject>
 #include <QProcess>
@@ -69,13 +70,23 @@ public:
 signals:
     void changed();
 
+private slots:
+    void onPortalSettingChanged(const QString &ns, const QString &key, const QDBusVariant &value);
+
 private:
     void reload();
+    void readSystemAppearance();
+    void applySystemValue(const QString &key, const QVariant &value);
     void refreshRounding();
     void applyPalette(const QHash<QString, QString> &tokens, bool hasTokens);
     void detectFonts();
 
     QString m_directory;
+    // Outside Omarchy (no colors.toml) follow the desktop's light/dark
+    // preference and accent from xdg-desktop-portal (GNOME, KDE, …).
+    bool m_followSystem = false;
+    int m_systemScheme = 0; // portal: 0 no preference, 1 dark, 2 light
+    QColor m_systemAccent;
     bool m_isLight = false;
     QString m_accent = "#FFD60A";
     QString m_background = "#121212";

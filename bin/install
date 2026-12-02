@@ -1,7 +1,28 @@
 #!/bin/sh
+# Builds Blue from this checkout and installs it.
+#   Arch-based systems: as a pacman package (makepkg -si), so it upgrades cleanly.
+#   Everything else:    into /usr/local (binary, launcher entry, icon).
+# Build dependencies are installed for Arch, Debian/Ubuntu, Fedora and openSUSE.
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+. "$ROOT/bin/lib/distro.sh"
+
+echo "==> Installing build dependencies for $DISTRO_NAME"
+install_build_deps
+
+if [ "$DISTRO_FAMILY" = arch ]; then
+    "$ROOT/bin/build"
+    cd "$ROOT/pkgbuild"
+    exec makepkg -fsi "$@"
+fi
+
 "$ROOT/bin/build"
-cd "$ROOT/pkgbuild"
-exec makepkg -fsi "$@"
+PREFIX="${PREFIX:-/usr/local}"
+echo "==> Installing to $PREFIX (needs sudo)"
+sudo install -Dm755 "$ROOT/build/blue" "$PREFIX/bin/blue"
+sudo install -Dm644 "$ROOT/packaging/linux/blue.desktop" "$PREFIX/share/applications/blue.desktop"
+sudo install -Dm644 "$ROOT/packaging/linux/blue.svg" "$PREFIX/share/icons/hicolor/scalable/apps/blue.svg"
+command -v update-desktop-database >/dev/null 2>&1 && sudo update-desktop-database -q "$PREFIX/share/applications" || true
+command -v gtk-update-icon-cache >/dev/null 2>&1 && sudo gtk-update-icon-cache -q -t "$PREFIX/share/icons/hicolor" || true
+echo "Installed $PREFIX/bin/blue"

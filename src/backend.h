@@ -173,6 +173,8 @@ public:
     Q_INVOKABLE void toggleScanning();
     Q_INVOKABLE void syncContacts();
     Q_INVOKABLE void syncInbox();
+    // Host setup checks (BlueZ, OBEX, main.conf) with copy-paste fixes.
+    Q_INVOKABLE QVariantList systemChecks() const;
 
     Q_INVOKABLE void setWindowFocused(bool focused);
     Q_INVOKABLE void dismissNotice();

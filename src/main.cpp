@@ -4,6 +4,7 @@
 #include "iconprovider.h"
 #include "ipc.h"
 #include "mcp.h"
+#include "platform.h"
 #include "protocol.h"
 #include "store.h"
 #include "theme.h"
@@ -30,6 +31,7 @@
 #include <QTextStream>
 #include <QTimer>
 #include <QUuid>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -42,6 +44,7 @@ void usage(FILE *out) {
         "Commands:\n"
         "  open [--demo]                                 Launch the messaging window (default)\n"
         "  status [--json]                               Show Bluetooth, OBEX, MAP, PBAP, ANCS & unread status\n"
+        "  doctor [--json]                               Check this computer is set up for Blue, with fix commands\n"
         "  threads [--json] [--search Q] [--unread] [--limit N]\n"
         "                                                List conversations\n"
         "  messages <target> [--json] [--limit N]        Show recent messages in a conversation\n"
@@ -364,6 +367,61 @@ int cmdRead(int argc, char **argv) {
                  int(handles.size()),
                  handles.size() == 1 ? "" : "s");
     return 0;
+}
+
+int cmdDoctor(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    app.setApplicationName("blue");
+    const bool json = hasFlag(argc, argv, "--json");
+    namespace pf = blue::platform;
+
+    auto checks = pf::runSystemChecks();
+
+    // iPhone pairing/connection, from the open window if there is one.
+    pf::SystemCheck phone{QStringLiteral("iphone"), QStringLiteral("iPhone"), false, false, {}, {}};
+    if (const auto reply = blue::ipcRequest({{"op", "status"}}, 2000)) {
+        phone.ok = reply->value("mapConnected").toBool();
+        phone.detail = reply->value("statusSummary").toString();
+        if (!phone.ok)
+            phone.fix = reply->value("diagnostic").toString();
+    } else {
+        blue::Store store;
+        const bool opened = store.open(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/blue.db");
+        const QString name = opened ? store.meta(QStringLiteral("target_name")) : QString();
+        const QString addr = opened ? store.meta(QStringLiteral("target_address")) : QString();
+        phone.ok = !addr.isEmpty();
+        phone.warning = phone.ok; // paired, but the window is not running so the link is unknown
+        phone.detail = addr.isEmpty() ? QStringLiteral("Not paired yet")
+                                      : QStringLiteral("Paired with %1 (open Blue to connect)").arg(name.isEmpty() ? addr : name);
+        if (addr.isEmpty())
+            phone.fix = QStringLiteral("Open Blue, press S, click Scan and pick your iPhone. Then on the iPhone: "
+                                       "Settings > Bluetooth > (i) > turn on Show Notifications and Sync Contacts.");
+    }
+    checks.append(phone);
+
+    const int failing = int(std::count_if(checks.begin(), checks.end(),
+                                          [](const pf::SystemCheck &c) { return !c.ok; }));
+    if (json) {
+        QJsonArray arr;
+        for (const auto &c : checks)
+            arr.append(QJsonObject{{"id", c.id}, {"title", c.title}, {"ok", c.ok}, {"warning", c.warning},
+                                   {"detail", c.detail}, {"fix", c.fix}});
+        QJsonObject o{{"ok", failing == 0}, {"system", pf::hostDistroName()}, {"flatpak", pf::inFlatpak()}, {"checks", arr}};
+        std::fputs(QJsonDocument(o).toJson(QJsonDocument::Indented).constData(), stdout);
+        return failing == 0 ? 0 : 1;
+    }
+
+    std::printf("Blue doctor — %s%s\n\n", pf::hostDistroName().toUtf8().constData(),
+                pf::inFlatpak() ? " (Flatpak)" : "");
+    for (const auto &c : checks) {
+        const char *mark = c.ok ? (c.warning ? "!" : "\u2713") : (c.warning ? "?" : "\u2717");
+        std::printf("  %s %-46s %s\n", mark, c.title.toUtf8().constData(), c.detail.toUtf8().constData());
+        if (!c.fix.isEmpty())
+            std::printf("      fix: %s\n", c.fix.toUtf8().constData());
+    }
+    std::printf("\n%s\n", failing == 0 ? "Everything looks good."
+                                         : "Run the fix commands above, then run `blue doctor` again.");
+    return failing == 0 ? 0 : 1;
 }
 
 int cmdStatus(int argc, char **argv) {
@@ -849,6 +907,8 @@ int main(int argc, char *argv[]) {
             usage(stdout);
             return 0;
         }
+        if (std::strcmp(cmd, "doctor") == 0)
+            return cmdDoctor(argc, argv);
         if (std::strcmp(cmd, "status") == 0)
             return cmdStatus(argc, argv);
         if (std::strcmp(cmd, "threads") == 0)
@@ -884,9 +944,11 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.1.9");
-    app.setDesktopFileName("blue");
-    app.setWindowIcon(QIcon::fromTheme("blue"));
+    app.setApplicationVersion("0.2.0");
+    // The Wayland app_id must match the installed .desktop file for the dock icon.
+    app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
+                               ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue"));
+    app.setWindowIcon(QIcon::fromTheme(app.desktopFileName()));
 
     QQuickStyle::setStyle("Material");
 

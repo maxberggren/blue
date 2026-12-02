@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "platform.h"
 #include "blueztransport.h"
 
 #include <QClipboard>
@@ -741,6 +742,16 @@ void Backend::syncContacts() {
         emit contactsSyncStatusChanged();
         m_transport->syncContacts();
     }
+}
+
+QVariantList Backend::systemChecks() const {
+    QVariantList out;
+    if (m_demoMode)
+        return out;
+    for (const auto &c : platform::runSystemChecks())
+        out.append(QVariantMap{{"id", c.id}, {"title", c.title}, {"ok", c.ok}, {"warning", c.warning},
+                               {"detail", c.detail}, {"fix", c.fix}});
+    return out;
 }
 
 void Backend::syncInbox() {

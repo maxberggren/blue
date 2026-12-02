@@ -16,6 +16,7 @@ HEADERS += \
     ../src/mcp.h \
     ../src/models.h \
     ../src/portalfilepicker.h \
+    ../src/platform.h \
     ../src/protocol.h \
     ../src/store.h \
     ../src/theme.h \
@@ -31,6 +32,7 @@ SOURCES += \
     ../src/mcp.cpp \
     ../src/models.cpp \
     ../src/portalfilepicker.cpp \
+    ../src/platform.cpp \
     ../src/protocol.cpp \
     ../src/store.cpp \
     ../src/theme.cpp \

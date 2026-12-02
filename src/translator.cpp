@@ -13,7 +13,8 @@
 Translator::Translator(const QString &languageFile, const QString &catalogDirectory, QObject *parent)
     : QTranslator(parent),
       m_languageFile(languageFile.isEmpty() ? QDir::homePath() + "/.config/omarchy/language" : languageFile),
-      m_catalogDirectory(catalogDirectory) {
+      m_catalogDirectory(catalogDirectory),
+      m_followSystem(languageFile.isEmpty()) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -65,6 +66,20 @@ QString Translator::pluralCategory(const QString &language, long long count) {
     return n == 1 ? "one" : "other";
 }
 
+// "sv_SE" / "pt-BR" -> the catalog code we ship ("sv", "pt-BR"), else English.
+QString Translator::systemLanguage() {
+    static const QRegularExpression valid("^[a-z]{2,3}(-[A-Za-z]{2})?$");
+    for (QString name : QLocale::system().uiLanguages()) {
+        name.replace('_', '-');
+        if (valid.match(name).hasMatch())
+            return name;
+        const QString base = name.section('-', 0, 0).toLower();
+        if (valid.match(base).hasMatch())
+            return base;
+    }
+    return QStringLiteral("en");
+}
+
 QLocale Translator::formatLocale(const QString &language) {
     QFile registry(qEnvironmentVariable("OMARCHY_PATH") + "/default/i18n/locales.json");
     if (registry.open(QIODevice::ReadOnly)) {
@@ -99,7 +114,9 @@ void Translator::reload() {
     if (QFileInfo::exists(m_languageFile))
         m_watcher.addPath(m_languageFile);
 
-    const QString language = readLanguage(m_languageFile);
+    // Outside Omarchy there is no language file: use the system locale.
+    const bool useSystem = m_followSystem && !QFileInfo::exists(m_languageFile);
+    const QString language = useSystem ? systemLanguage() : readLanguage(m_languageFile);
     if (language == m_language)
         return;
 
@@ -118,7 +135,7 @@ void Translator::reload() {
 
     m_language = language;
     m_strings = strings;
-    const QLocale locale = formatLocale(language);
+    const QLocale locale = useSystem ? QLocale::system() : formatLocale(language);
     QLocale::setDefault(locale);
     QGuiApplication::setLayoutDirection(locale.textDirection());
     emit changed();

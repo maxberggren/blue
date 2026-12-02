@@ -1,0 +1,13 @@
+#!/bin/sh
+# Bumps packaging/aur to a released version, pins its checksum and writes
+# .SRCINFO. Then push packaging/aur/{PKGBUILD,.SRCINFO,blue-messages.install}
+# to ssh://aur@aur.archlinux.org/blue-messages.git.
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+VERSION="${1:?usage: bin/aur-update <version, e.g. 0.2.0>}"
+cd "$ROOT/packaging/aur"
+URL="https://github.com/maxberggren/blue/archive/refs/tags/v$VERSION.tar.gz"
+SUM="$(curl -fsSL "$URL" | sha256sum | cut -d' ' -f1)"
+sed -i -E "s/^pkgver=.*/pkgver=$VERSION/; s/^pkgrel=.*/pkgrel=1/; s/^sha256sums=.*/sha256sums=('$SUM')/" PKGBUILD
+makepkg --printsrcinfo > .SRCINFO
+echo "Updated to $VERSION ($SUM)"

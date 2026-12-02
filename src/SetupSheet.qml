@@ -8,6 +8,13 @@ Item {
     property bool open: false
     signal closed()
 
+    // Host setup problems (BlueZ, OBEX, main.conf), refreshed whenever the sheet opens.
+    property var problems: []
+    function refreshProblems() {
+        problems = backend.systemChecks().filter(function(c) { return !c.ok })
+    }
+    onOpenChanged: if (open) refreshProblems()
+
     opacity: open ? 1.0 : 0.0
     visible: opacity > 0.01
     Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
@@ -25,7 +32,7 @@ Item {
     Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - 24, 600)
-        height: Math.min(parent.height - 24, 590)
+        height: Math.min(parent.height - 24, sheet.problems.length > 0 ? 760 : 590)
         radius: theme.radius
         color: theme.elevated
         border.color: theme.border
@@ -115,6 +122,101 @@ Item {
                                 font.pixelSize: 11
                                 font.weight: modelData.ok ? Font.Medium : Font.Normal
                                 color: modelData.ok ? theme.textPrimary : theme.textSecondary
+                            }
+                        }
+                    }
+                }
+            }
+
+            // "This computer" fixes: each failing check with its copy-paste command
+            Rectangle {
+                Layout.fillWidth: true
+                visible: sheet.problems.length > 0
+                implicitHeight: problemsCol.implicitHeight + 18
+                radius: theme.smallRadius
+                color: theme.surface
+                border.color: theme.warning
+                border.width: 1
+
+                ColumnLayout {
+                    id: problemsCol
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Finish setting up this computer")
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            color: theme.textPrimary
+                        }
+
+                        ActionButton {
+                            text: qsTr("Check again")
+                            iconName: "refresh"
+                            buttonHeight: 26
+                            onClicked: sheet.refreshProblems()
+                        }
+                    }
+
+                    Repeater {
+                        model: sheet.problems
+
+                        delegate: ColumnLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 4
+
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                text: modelData.title + " — " + modelData.detail
+                                font.pixelSize: 12
+                                color: modelData.warning ? theme.textSecondary : theme.textPrimary
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: modelData.fix.length > 0
+                                spacing: 6
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: fixText.implicitHeight + 12
+                                    radius: theme.smallRadius
+                                    color: theme.sidebar
+                                    border.color: theme.borderSubtle
+                                    border.width: 1
+
+                                    TextEdit {
+                                        id: fixText
+                                        anchors.fill: parent
+                                        anchors.margins: 6
+                                        readOnly: true
+                                        selectByMouse: true
+                                        wrapMode: TextEdit.WrapAnywhere
+                                        text: modelData.fix
+                                        font.family: theme.monoFontFamily
+                                        font.pixelSize: 11
+                                        color: theme.textPrimary
+                                        selectionColor: theme.accent
+                                        selectedTextColor: theme.accentForeground
+                                    }
+                                }
+
+                                IconButton {
+                                    Layout.alignment: Qt.AlignTop
+                                    iconName: "copy"
+                                    iconSize: 13
+                                    implicitWidth: 28
+                                    implicitHeight: 28
+                                    onClicked: backend.copyText(modelData.fix)
+                                }
                             }
                         }
                     }

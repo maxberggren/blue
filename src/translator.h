@@ -7,7 +7,8 @@
 #include <QTimer>
 #include <QTranslator>
 
-// Follows the language picked under Omarchy's Setup > Language. Catalogs are
+// Follows the language picked under Omarchy's Setup > Language, or the
+// system locale on other desktops. Catalogs are
 // flat JSON objects from English source text to translation, one per Omarchy
 // language code (i18n/da.json, i18n/sv.json), so QML keeps plain qsTr() and
 // C++ keeps tr().
@@ -34,8 +35,11 @@ signals:
 private:
     void reload();
 
+    static QString systemLanguage();
+
     QString m_languageFile;
     QString m_catalogDirectory;
+    bool m_followSystem = false;
     QString m_language;
     QHash<QString, QJsonValue> m_strings;
     QFileSystemWatcher m_watcher;

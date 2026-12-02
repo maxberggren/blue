@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.maxberggren.Blue</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Blue</name>
+  <summary>iMessage, SMS and RCS from your iPhone over Bluetooth</summary>
+  <developer id="io.github.maxberggren">
+    <name>Max Berggren</name>
+  </developer>
+  <description>
+    <p>
+      Blue brings the messages on your paired iPhone to your Linux desktop over Bluetooth.
+      No Mac, no Apple ID login and no cloud relay: it talks to the phone directly using the
+      standard Bluetooth Message Access and Phonebook Access profiles.
+    </p>
+    <ul>
+      <li>Read and reply to iMessage, SMS and RCS conversations</li>
+      <li>Contacts synced from the iPhone, with phone numbers and Apple IDs merged per person</li>
+      <li>Group chat names via Apple Notification Center Service</li>
+      <li>Desktop notifications, search, drafts and keyboard-first navigation</li>
+      <li>A command line and an MCP server for local AI agents</li>
+    </ul>
+    <p>
+      Requires BlueZ and the BlueZ OBEX service on the host. Run "blue doctor" or open the
+      setup sheet for the exact commands for your distribution.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.maxberggren.Blue.desktop</launchable>
+  <url type="homepage">https://github.com/maxberggren/blue</url>
+  <url type="bugtracker">https://github.com/maxberggren/blue/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/maxberggren/blue/master/docs/screenshot.png</image>
+      <caption>A conversation with the sidebar of chats</caption>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>Network</category>
+    <category>Chat</category>
+  </categories>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+    <content_attribute id="social-contacts">intense</content_attribute>
+  </content_rating>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <releases>
+    <release version="0.2.0" date="2026-12-02">
+      <description>
+        <p>Runs on any Linux distribution and as a Flatpak. Follows the desktop's light/dark
+        mode, accent colour and language, and adds a setup check with fix commands.</p>
+      </description>
+    </release>
+  </releases>
+</component>

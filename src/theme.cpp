@@ -2,6 +2,9 @@
 #include "theme.h"
 
 #include <QColor>
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusMessage>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -11,6 +14,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <cmath>
 
 namespace {
@@ -47,8 +51,11 @@ QString validHexOr(const QHash<QString, QString> &tokens, const QString &key, co
 
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
     : QObject(parent),
-      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory),
+      m_followSystem(directory.isEmpty()) {
     detectFonts();
+    if (m_followSystem)
+        readSystemAppearance();
 
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
@@ -87,6 +94,70 @@ void Theme::detectFonts() {
     m_fontFamily = QGuiApplication::font().family();
     const QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     m_monoFontFamily = mono.family().isEmpty() ? QStringLiteral("monospace") : mono.family();
+}
+
+namespace {
+constexpr auto kPortalService = "org.freedesktop.portal.Desktop";
+constexpr auto kPortalPath = "/org/freedesktop/portal/desktop";
+constexpr auto kPortalSettings = "org.freedesktop.portal.Settings";
+constexpr auto kAppearance = "org.freedesktop.appearance";
+
+// Settings.Read wraps the value in an extra variant; ReadOne does not.
+QVariant unwrapVariant(QVariant v) {
+    while (v.canConvert<QDBusVariant>() && v.userType() == qMetaTypeId<QDBusVariant>())
+        v = v.value<QDBusVariant>().variant();
+    return v;
+}
+} // namespace
+
+void Theme::readSystemAppearance() {
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected())
+        return;
+    for (const char *key : {"color-scheme", "accent-color"}) {
+        QDBusMessage call = QDBusMessage::createMethodCall(kPortalService, kPortalPath, kPortalSettings, "ReadOne");
+        call << QString::fromLatin1(kAppearance) << QString::fromLatin1(key);
+        QDBusMessage reply = bus.call(call, QDBus::Block, 400);
+        if (reply.type() == QDBusMessage::ErrorMessage) {
+            QDBusMessage legacy = QDBusMessage::createMethodCall(kPortalService, kPortalPath, kPortalSettings, "Read");
+            legacy << QString::fromLatin1(kAppearance) << QString::fromLatin1(key);
+            reply = bus.call(legacy, QDBus::Block, 400);
+        }
+        if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty())
+            applySystemValue(QString::fromLatin1(key), unwrapVariant(reply.arguments().first()));
+    }
+    bus.connect(kPortalService, kPortalPath, kPortalSettings, "SettingChanged", this,
+                SLOT(onPortalSettingChanged(QString,QString,QDBusVariant)));
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    // No portal answer: Qt's own platform theme still knows light vs dark.
+    if (m_systemScheme == 0) {
+        const auto scheme = QGuiApplication::styleHints()->colorScheme();
+        m_systemScheme = scheme == Qt::ColorScheme::Light ? 2 : scheme == Qt::ColorScheme::Dark ? 1 : 0;
+    }
+#endif
+}
+
+void Theme::applySystemValue(const QString &key, const QVariant &value) {
+    if (key == QLatin1String("color-scheme")) {
+        m_systemScheme = int(value.toUInt());
+    } else if (key == QLatin1String("accent-color") && value.canConvert<QDBusArgument>()) {
+        const QDBusArgument arg = value.value<QDBusArgument>();
+        double r = -1, g = -1, b = -1;
+        arg.beginStructure();
+        arg >> r >> g >> b;
+        arg.endStructure();
+        // Out-of-range components mean "no accent set".
+        m_systemAccent = (r >= 0 && r <= 1 && g >= 0 && g <= 1 && b >= 0 && b <= 1)
+            ? QColor::fromRgbF(float(r), float(g), float(b)) : QColor();
+    }
+}
+
+void Theme::onPortalSettingChanged(const QString &ns, const QString &key, const QDBusVariant &value) {
+    if (ns != QLatin1String(kAppearance) || (key != QLatin1String("color-scheme") && key != QLatin1String("accent-color")))
+        return;
+    applySystemValue(key, unwrapVariant(value.variant()));
+    reload();
 }
 
 void Theme::refreshRounding() {
@@ -204,7 +275,17 @@ void Theme::reload() {
             m_watcher.addPath(path);
 
     const QString colorsPath = m_directory + "/theme/colors.toml";
-    const auto tokens = parseColorsToml(colorsPath);
-    applyPalette(tokens, !tokens.isEmpty());
+    auto tokens = parseColorsToml(colorsPath);
+    bool hasTokens = !tokens.isEmpty();
+    if (!hasTokens && m_followSystem) {
+        // Not on Omarchy: derive the palette from the desktop's preferences.
+        if (m_systemAccent.isValid())
+            tokens.insert(QStringLiteral("accent"), m_systemAccent.name(QColor::HexRgb));
+        if (m_systemScheme == 2) {
+            tokens.insert(QStringLiteral("mode"), QStringLiteral("light"));
+            hasTokens = true; // light needs the derived palette; dark keeps the tuned default
+        }
+    }
+    applyPalette(tokens, hasTokens);
     emit changed();
 }

@@ -40,7 +40,7 @@ jobs:
           ./bin/build
           ./bin/test
 
-      - name: Package Arch .pkg.tar.zst and standalone binary
+      - name: Package Arch .pkg.tar.zst
         run: |
           TAG="${GITHUB_REF_NAME}"
           PKGVER="${TAG#v}"
@@ -55,8 +55,6 @@ jobs:
 
           mkdir -p dist
           cp pkgbuild/blue-*.pkg.tar.* dist/
-          cp build/blue "dist/blue-linux-${{ matrix.arch }}"
-          strip "dist/blue-linux-${{ matrix.arch }}" || true
           ls -lh dist/
 
       - uses: actions/upload-artifact@v4
@@ -64,8 +62,39 @@ jobs:
           name: blue-${{ matrix.arch }}
           path: dist/*
 
+  build-flatpak:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.10
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: blue-${{ matrix.arch }}.flatpak
+          manifest-path: packaging/flatpak/io.github.maxberggren.Blue.yml
+          arch: ${{ matrix.arch }}
+          cache-key: flatpak-builder-${{ matrix.arch }}-${{ github.sha }}
+          upload-artifact: false
+      - name: Stage bundle
+        run: |
+          mkdir -p dist
+          cp blue-${{ matrix.arch }}.flatpak dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blue-flatpak-${{ matrix.arch }}
+          path: dist/*
+
   publish:
-    needs: build-arch
+    needs: [build-arch, build-flatpak]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     steps:

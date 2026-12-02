@@ -1,4 +1,5 @@
 #include "blueztransport.h"
+#include "platform.h"
 
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
@@ -34,15 +35,10 @@ constexpr const char *kAncsNotifUuid = "9fbf120d-6301-42d9-8c58-25e699a21dbd";
 constexpr const char *kAncsControlUuid = "69d1d8f3-45e1-49a8-9821-9bbdfdaad9d9";
 constexpr const char *kAncsDataUuid = "22eac6e9-24d6-4bb5-be44-b36ace7c7bfb";
 
+// obexd (outside any sandbox) reads and writes these files, so they must live
+// in a directory both sides can see.
 QString secureTempDir() {
-    QString base = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-    if (base.isEmpty())
-        base = QDir::tempPath();
-    QDir dir(base + "/blue");
-    if (!dir.exists())
-        dir.mkpath(".");
-    QFile::setPermissions(dir.absolutePath(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-    return dir.absolutePath();
+    return platform::sharedRuntimeDir();
 }
 
 bool isMacLikeAlias(const QString &alias, const QString &address) {
@@ -258,11 +254,18 @@ void BluezTransport::updateDiagnostic() {
         return;
     }
     if (!m_status.obexAvailable) {
-        const bool obexBinaryPresent = QFileInfo::exists("/usr/lib/bluetooth/obexd");
-        if (!obexBinaryPresent) {
-            m_status.diagnostic = tr("Missing bluez-obex (needed for iPhone Messages & Contacts). Install it: omarchy-pkg-add bluez-obex && systemctl --user enable --now obex.service");
+        bool obexBinaryPresent = false;
+        for (const char *p : {"/usr/lib/bluetooth/obexd", "/usr/libexec/bluetooth/obexd", "/usr/lib/bluez/obexd"})
+            obexBinaryPresent = obexBinaryPresent || QFileInfo::exists(QString::fromLatin1(p));
+        const QString install = platform::installCommandForObex();
+        if (!obexBinaryPresent && !platform::inFlatpak()) {
+            m_status.diagnostic = install.isEmpty()
+                ? tr("Missing the Bluetooth OBEX service (needed for iPhone Messages & Contacts). Install your distribution's %1 package.").arg(platform::obexPackageName())
+                : tr("Missing the Bluetooth OBEX service (needed for iPhone Messages & Contacts). Install it: %1").arg(install);
         } else {
-            m_status.diagnostic = tr("Bluetooth OBEX service is not running. Start it: systemctl --user enable --now obex.service");
+            m_status.diagnostic = install.isEmpty()
+                ? tr("Bluetooth OBEX service is not running. Install or start your distribution's %1 package.").arg(platform::obexPackageName())
+                : tr("Bluetooth OBEX service is not available. Make sure it is installed (%1), then start it: systemctl --user start obex.service").arg(install);
         }
         return;
     }

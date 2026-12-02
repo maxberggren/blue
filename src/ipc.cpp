@@ -1,4 +1,5 @@
 #include "ipc.h"
+#include "platform.h"
 #include "backend.h"
 #include "protocol.h"
 #include "transport.h"
@@ -132,6 +133,10 @@ ResolvedTarget resolveTarget(const Store &store, const QString &rawTarget, bool 
 }
 
 QString defaultIpcSocketPath() {
+    // Each `flatpak run` gets its own private $XDG_RUNTIME_DIR; the per-app
+    // directory is the one place every instance (GUI, CLI, MCP) shares.
+    if (platform::inFlatpak())
+        return platform::sharedRuntimeDir() + QStringLiteral("/ipc.sock");
     const QString runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (!runtime.isEmpty())
         return runtime + QStringLiteral("/blue-ipc.sock");

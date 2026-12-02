@@ -82,7 +82,7 @@ QJsonObject McpServer::handleInitialize(const QJsonValue &id) {
     };
     result["serverInfo"] = QJsonObject{
         {"name", QStringLiteral("blue")},
-        {"version", QStringLiteral("0.1.9")},
+        {"version", QStringLiteral("0.2.0")},
     };
     return {{"jsonrpc", "2.0"}, {"id", id}, {"result", result}};
 }

@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.8" date="2026-12-02">
+      <description><p>Select several messages (Ctrl+click, Shift+click or Ctrl+A) and copy them with Ctrl+C as a readable transcript.</p></description>
+    </release>
     <release version="0.2.7" date="2026-12-02">
       <description><p>Switching conversations shows the latest messages straight away, with no jumping or flicker.</p></description>
     </release>

@@ -20,6 +20,7 @@ class Backend : public QObject {
 
     Q_PROPERTY(QObject *threads READ threadsModel CONSTANT)
     Q_PROPERTY(QObject *messages READ messagesModel CONSTANT)
+    Q_PROPERTY(int selectedMessageCount READ selectedMessageCount NOTIFY messageSelectionChanged)
     Q_PROPERTY(QObject *devices READ devicesModel CONSTANT)
     Q_PROPERTY(QObject *contacts READ contactsModel CONSTANT)
 
@@ -165,6 +166,14 @@ public:
     Q_INVOKABLE bool sendText(const QString &body);
     Q_INVOKABLE bool retryMessage(qint64 messageId, const QString &body);
     Q_INVOKABLE void copyText(const QString &text);
+    // Selecting messages (Ctrl/Shift+click, Ctrl+A) and copying them as a
+    // readable transcript (Ctrl+C).
+    int selectedMessageCount() const { return m_messagesModel.selectedCount(); }
+    Q_INVOKABLE void toggleMessageSelected(qint64 messageId) { m_messagesModel.toggleSelected(messageId); }
+    Q_INVOKABLE void selectMessageRange(qint64 anchorId, qint64 messageId) { m_messagesModel.selectRange(anchorId, messageId); }
+    Q_INVOKABLE void selectAllMessages() { m_messagesModel.selectAll(); }
+    Q_INVOKABLE void clearMessageSelection() { m_messagesModel.clearSelection(); }
+    Q_INVOKABLE void copySelectedMessages();
     Q_INVOKABLE QString draftForThread(const QString &threadKey) const;
     Q_INVOKABLE void setDraftForThread(const QString &threadKey, const QString &text);
     Q_INVOKABLE QString startConversation(const QString &address, const QString &displayName = {});
@@ -202,6 +211,7 @@ public:
     Q_INVOKABLE QString formatThreadTime(qint64 epochMs) const;
 
 signals:
+    void messageSelectionChanged();
     void statusChanged();
     void activeThreadChanged();
     void searchQueryChanged();

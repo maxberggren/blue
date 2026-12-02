@@ -5,6 +5,7 @@
 
 #include <QAbstractListModel>
 #include <QDate>
+#include <QSet>
 
 namespace blue {
 
@@ -39,6 +40,17 @@ private:
     QVector<StoredThread> m_threads;
 };
 
+// Selected messages as text for the clipboard: plain text for chats and
+// terminals, HTML (bold names, muted times) for docs and email.
+struct ClipboardTranscript {
+    QString plain;
+    QString html;
+};
+// messages in chronological order. directName names the other person in a
+// direct conversation; meLabel names your own messages.
+ClipboardTranscript formatTranscript(const QVector<StoredMessage> &messages, bool isGroup,
+                                     const QString &directName, const QString &meLabel);
+
 class MessageListModel : public QAbstractListModel {
     Q_OBJECT
 
@@ -58,6 +70,7 @@ public:
         GroupedWithPrevRole,
         GroupedWithNextRole,
         ShowTimestampRole,
+        SelectedRole,
     };
 
     explicit MessageListModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
@@ -68,7 +81,22 @@ public:
 
     void setMessages(QVector<StoredMessage> messages, bool isGroup);
 
+    // Multi-select for copying (cleared when another conversation is shown).
+    void toggleSelected(qint64 id);
+    void selectRange(qint64 anchorId, qint64 id);
+    void selectAll();
+    void clearSelection();
+    int selectedCount() const { return int(m_selected.size()); }
+    QVector<StoredMessage> selectedMessages() const; // chronological
+    bool isGroup() const { return m_isGroup; }
+
+signals:
+    void selectionChanged();
+
 private:
+    int storageIndexOf(qint64 id) const;
+    void emitSelectedChanged(int storageIndex);
+
     struct RowMeta {
         QDate date;
         bool withPrev = false;
@@ -80,6 +108,7 @@ private:
     QVector<StoredMessage> m_messages;
     QVector<RowMeta> m_meta;
     bool m_isGroup = false;
+    QSet<qint64> m_selected;
 };
 
 class DeviceListModel : public QAbstractListModel {

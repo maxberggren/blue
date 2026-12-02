@@ -192,6 +192,7 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const {
     case GroupedWithNextRole: return meta.withNext;
     case ShowTimestampRole:
         return !meta.withNext || (m.direction == "out" && m.status != "sent");
+    case SelectedRole: return m_selected.contains(m.id);
     default: return {};
     }
 }
@@ -212,6 +213,7 @@ QHash<int, QByteArray> MessageListModel::roleNames() const {
         {GroupedWithPrevRole, "groupedWithPrev"},
         {GroupedWithNextRole, "groupedWithNext"},
         {ShowTimestampRole, "showTimestamp"},
+        {SelectedRole, "selected"},
     };
 }
 
@@ -257,7 +259,130 @@ void MessageListModel::setMessages(QVector<StoredMessage> messages, bool isGroup
     m_messages = std::move(messages);
     m_isGroup = isGroup;
     recomputeMeta(0);
+    const bool hadSelection = !m_selected.isEmpty();
+    m_selected.clear();
     endResetModel();
+    if (hadSelection)
+        emit selectionChanged();
+}
+
+int MessageListModel::storageIndexOf(qint64 id) const {
+    for (int i = m_messages.size() - 1; i >= 0; --i)
+        if (m_messages[i].id == id)
+            return i;
+    return -1;
+}
+
+void MessageListModel::emitSelectedChanged(int storageIndex) {
+    const QModelIndex idx = index(m_messages.size() - 1 - storageIndex);
+    emit dataChanged(idx, idx, {SelectedRole});
+}
+
+void MessageListModel::toggleSelected(qint64 id) {
+    const int i = storageIndexOf(id);
+    if (i < 0)
+        return;
+    if (!m_selected.remove(id))
+        m_selected.insert(id);
+    emitSelectedChanged(i);
+    emit selectionChanged();
+}
+
+void MessageListModel::selectRange(qint64 anchorId, qint64 id) {
+    int a = storageIndexOf(anchorId);
+    const int b = storageIndexOf(id);
+    if (b < 0)
+        return;
+    if (a < 0)
+        a = b;
+    for (int i = qMin(a, b); i <= qMax(a, b); ++i) {
+        if (!m_selected.contains(m_messages[i].id)) {
+            m_selected.insert(m_messages[i].id);
+            emitSelectedChanged(i);
+        }
+    }
+    emit selectionChanged();
+}
+
+void MessageListModel::selectAll() {
+    if (m_messages.isEmpty())
+        return;
+    for (const StoredMessage &m : m_messages)
+        m_selected.insert(m.id);
+    emit dataChanged(index(0), index(m_messages.size() - 1), {SelectedRole});
+    emit selectionChanged();
+}
+
+void MessageListModel::clearSelection() {
+    if (m_selected.isEmpty())
+        return;
+    m_selected.clear();
+    if (!m_messages.isEmpty())
+        emit dataChanged(index(0), index(m_messages.size() - 1), {SelectedRole});
+    emit selectionChanged();
+}
+
+QVector<StoredMessage> MessageListModel::selectedMessages() const {
+    QVector<StoredMessage> out;
+    for (const StoredMessage &m : m_messages)
+        if (m_selected.contains(m.id))
+            out.append(m);
+    return out;
+}
+
+ClipboardTranscript formatTranscript(const QVector<StoredMessage> &messages, bool isGroup,
+                                     const QString &directName, const QString &meLabel) {
+    ClipboardTranscript out;
+    const QLocale loc;
+    QDate lastDate;
+    QString lastSender;
+    qint64 lastMs = 0;
+    QStringList plain;
+    QString html;
+    const bool spansDays = !messages.isEmpty() &&
+        QDateTime::fromMSecsSinceEpoch(messages.first().timestampMs).date() !=
+        QDateTime::fromMSecsSinceEpoch(messages.last().timestampMs).date();
+
+    for (const StoredMessage &m : messages) {
+        const QDateTime dt = QDateTime::fromMSecsSinceEpoch(m.timestampMs);
+        QString sender;
+        if (m.direction == QStringLiteral("out"))
+            sender = meLabel;
+        else if (isGroup)
+            sender = m.senderName.isEmpty() ? m.senderAddress : m.senderName;
+        else
+            sender = directName.isEmpty() ? m.senderAddress : directName;
+
+        // A date line whenever the day changes (and once at the top when the
+        // selection covers several days or isn't from today).
+        const bool newDay = dt.date() != lastDate;
+        if (newDay && (spansDays || dt.date() != QDate::currentDate() || !lastDate.isNull())) {
+            const QString day = loc.toString(dt.date(), QLocale::LongFormat);
+            if (!plain.isEmpty())
+                plain.append(QString());
+            plain.append(QStringLiteral("— %1 —").arg(day));
+            html += QStringLiteral("<p style=\"color:#888888;margin:12px 0 4px 0\"><i>%1</i></p>").arg(day.toHtmlEscaped());
+        }
+        // Consecutive messages from the same person within a few minutes share a name line.
+        const bool newBlock = newDay || sender != lastSender || m.timestampMs - lastMs > 5 * 60 * 1000;
+        const QString time = loc.toString(dt.time(), QLocale::ShortFormat);
+        if (newBlock) {
+            if (!plain.isEmpty())
+                plain.append(QString());
+            plain.append(QStringLiteral("%1, %2:").arg(sender, time));
+            html += QStringLiteral("<p style=\"margin:8px 0 0 0\"><b>%1</b> <span style=\"color:#888888\">%2</span></p>")
+                        .arg(sender.toHtmlEscaped(), time.toHtmlEscaped());
+        }
+        plain.append(m.body);
+        html += QStringLiteral("<p style=\"margin:2px 0 0 0\">%1</p>")
+                    .arg(m.body.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>")));
+        lastDate = dt.date();
+        lastSender = sender;
+        lastMs = m.timestampMs;
+    }
+    out.plain = plain.join(QLatin1Char('\n'));
+    out.html = html;
+    return out;
 }
 
 int DeviceListModel::rowCount(const QModelIndex &parent) const {

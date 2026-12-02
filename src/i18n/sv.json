@@ -116,5 +116,15 @@
   "Enter to save · Esc to cancel": "Enter för att spara · Esc för att avbryta",
   "Reply": "Svara",
   "Reply not sent": "Svaret skickades inte",
-  "Confirm the group recipients in Blue before replying.": "Bekräfta gruppens mottagare i Blue innan du svarar."
+  "Confirm the group recipients in Blue before replying.": "Bekräfta gruppens mottagare i Blue innan du svarar.",
+  "Copied %n message(s)": { "one": "Kopierade %n meddelande", "other": "Kopierade %n meddelanden" },
+  "%n selected": { "one": "%n markerat", "other": "%n markerade" },
+  "Copy %n selected": { "one": "Kopiera %n markerat meddelande", "other": "Kopiera %n markerade meddelanden" },
+  "Select message": "Markera meddelande",
+  "Deselect message": "Avmarkera meddelande",
+  "Me": "Jag",
+  "Copy": "Kopiera",
+  "Select messages": "Markera meddelanden",
+  "Select all messages": "Markera alla meddelanden",
+  "Copy selected messages": "Kopiera markerade meddelanden"
 }

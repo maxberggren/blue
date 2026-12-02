@@ -12,6 +12,7 @@
 #include "ipc.h"
 #include "mcp.h"
 #include "protocol.h"
+#include "models.h"
 #include "store.h"
 #include "theme.h"
 #include "translator.h"
@@ -343,6 +344,60 @@ private slots:
         QVERIFY(store.setThreadCustomName(key, ""));
         QCOMPARE(store.getThread(key)->title, QString("Maja Lind"));
         QVERIFY(!store.getThread(key)->customTitle);
+    }
+
+    void messageSelectionCopiesAReadableTranscript() {
+        auto msg = [](qint64 id, const char *dir, const char *sender, const char *body, QDateTime when) {
+            blue::StoredMessage m;
+            m.id = id;
+            m.direction = dir;
+            m.senderName = sender;
+            m.senderAddress = "+46705550142";
+            m.body = body;
+            m.timestampMs = when.toMSecsSinceEpoch();
+            m.status = "sent";
+            return m;
+        };
+        const QDateTime d1(QDate(2026, 11, 30), QTime(9, 0));
+        const QDateTime d2(QDate(2026, 12, 1), QTime(18, 30));
+        QVector<blue::StoredMessage> msgs{
+            msg(1, "in", "Maja", "Hej!", d1),
+            msg(2, "in", "Maja", "Kommer du?", d1.addSecs(60)),
+            msg(3, "out", "", "Ja, om tio\nminuter", d1.addSecs(120)),
+            msg(4, "in", "Maja", "Bra", d2),
+        };
+
+        blue::MessageListModel model;
+        model.setMessages(msgs, false);
+        QCOMPARE(model.selectedCount(), 0);
+        model.toggleSelected(2);
+        model.selectRange(2, 4);   // Shift+click from message 2 to 4
+        QCOMPARE(model.selectedCount(), 3);
+        // Row 0 is the newest message; its "selected" role reflects the selection.
+        QCOMPARE(model.data(model.index(0), blue::MessageListModel::SelectedRole).toBool(), true);
+        QCOMPARE(model.data(model.index(3), blue::MessageListModel::SelectedRole).toBool(), false);
+        const auto sel = model.selectedMessages();
+        QCOMPARE(sel.size(), 3);
+        QCOMPARE(sel.first().id, qint64(2)); // chronological
+
+        const QLocale loc;
+        const auto t = blue::formatTranscript(sel, false, "Maja Lind", "Me");
+        const QString expected =
+            QStringLiteral("— %1 —\n\nMaja Lind, %2:\nKommer du?\n\nMe, %3:\nJa, om tio\nminuter\n\n— %4 —\n\nMaja Lind, %5:\nBra")
+                .arg(loc.toString(d1.date(), QLocale::LongFormat), loc.toString(d1.addSecs(60).time(), QLocale::ShortFormat),
+                     loc.toString(d1.addSecs(120).time(), QLocale::ShortFormat), loc.toString(d2.date(), QLocale::LongFormat),
+                     loc.toString(d2.time(), QLocale::ShortFormat));
+        QCOMPARE(t.plain, expected);
+        QVERIFY(t.html.contains("<b>Maja Lind</b>"));
+        QVERIFY(t.html.contains("Ja, om tio<br>minuter"));
+
+        // Same person within a few minutes shares one name line.
+        const auto both = blue::formatTranscript({msgs[0], msgs[1]}, false, "Maja Lind", "Me");
+        QCOMPARE(both.plain.count("Maja Lind,"), 1);
+
+        // Showing another conversation clears the selection.
+        model.setMessages({msg(9, "in", "Sam", "Yo", d2)}, false);
+        QCOMPARE(model.selectedCount(), 0);
     }
 
     void storeResolvesNumbersSharedBySeveralContacts() {

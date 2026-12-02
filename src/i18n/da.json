@@ -116,5 +116,15 @@
   "Enter to save · Esc to cancel": "Enter for at gemme · Esc for at annullere",
   "Reply": "Svar",
   "Reply not sent": "Svaret blev ikke sendt",
-  "Confirm the group recipients in Blue before replying.": "Bekræft gruppens modtagere i Blue, før du svarer."
+  "Confirm the group recipients in Blue before replying.": "Bekræft gruppens modtagere i Blue, før du svarer.",
+  "Copied %n message(s)": { "one": "Kopierede %n besked", "other": "Kopierede %n beskeder" },
+  "%n selected": { "one": "%n valgt", "other": "%n valgte" },
+  "Copy %n selected": { "one": "Kopiér %n valgt besked", "other": "Kopiér %n valgte beskeder" },
+  "Select message": "Vælg besked",
+  "Deselect message": "Fravælg besked",
+  "Me": "Mig",
+  "Copy": "Kopiér",
+  "Select messages": "Vælg beskeder",
+  "Select all messages": "Vælg alle beskeder",
+  "Copy selected messages": "Kopiér valgte beskeder"
 }

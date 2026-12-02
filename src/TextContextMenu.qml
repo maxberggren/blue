@@ -29,8 +29,15 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    function openFor(item, px, py) {
+    // Set when opened on a message bubble: adds Select message / Copy selected.
+    property real messageId: -1
+    property bool messageSelected: false
+    readonly property bool onMessage: messageId >= 0
+
+    function openFor(item, px, py, msgId, msgSelected) {
         target = item
+        messageId = msgId === undefined ? -1 : msgId
+        messageSelected = msgSelected === true
         // Opening the popup takes focus, which clears the visible selection;
         // remember it so the chosen action applies to what was selected.
         selStart = item.selectionStart
@@ -38,7 +45,8 @@ Popup {
         const p = item.mapToItem(parent, px, py)
         // implicitHeight is not laid out until first shown, so compute it:
         // editable = 5 rows + separator, read-only = 2 rows (32px rows, no spacing).
-        const h = !item.readOnly ? (5 * 32 + 5 + 8) : (2 * 32 + 8)
+        const msgRows = messageId < 0 ? 0 : (5 + 32 + (backend.selectedMessageCount > 0 ? 32 : 0))
+        const h = !item.readOnly ? (5 * 32 + 5 + 8) : (2 * 32 + 8 + msgRows)
         anchorY = p.y
         x = Math.max(8, Math.min(p.x, parent.width - width - 8))
         y = placeY(h)
@@ -202,6 +210,36 @@ Popup {
             shortcut: "Ctrl+A"
             active: menu.hasText
             onTriggered: menu.run(function(t) { t.selectAll() })
+        }
+
+        Rectangle {
+            visible: menu.onMessage
+            Layout.fillWidth: true
+            Layout.topMargin: 2
+            Layout.bottomMargin: 2
+            implicitHeight: 1
+            color: theme.borderSubtle
+        }
+
+        MenuRow {
+            visible: menu.onMessage
+            label: menu.messageSelected ? qsTr("Deselect message") : qsTr("Select message")
+            shortcut: "Ctrl+Click"
+            onTriggered: {
+                const id = menu.messageId
+                menu.close()
+                backend.toggleMessageSelected(id)
+            }
+        }
+
+        MenuRow {
+            visible: menu.onMessage && backend.selectedMessageCount > 0
+            label: qsTr("Copy %n selected", "", backend.selectedMessageCount)
+            iconName: "copy"
+            onTriggered: {
+                menu.close()
+                backend.copySelectedMessages()
+            }
         }
     }
 }

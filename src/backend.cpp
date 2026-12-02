@@ -9,6 +9,7 @@
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QLocale>
+#include <QMimeData>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QUuid>
@@ -20,6 +21,7 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     : QObject(parent),
       m_avatars(dbPath.isEmpty() ? QString() : QFileInfo(dbPath).absolutePath()),
       m_filePicker(this) {
+    connect(&m_messagesModel, &MessageListModel::selectionChanged, this, &Backend::messageSelectionChanged);
     QString resolvedDb = dbPath;
     if (resolvedDb.isEmpty()) {
         QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -570,6 +572,23 @@ bool Backend::retryMessage(qint64 messageId, const QString &body) {
         m_transport->sendMessage(reqId, m_activeThread->replyAddresses, body.trimmed());
     }
     return true;
+}
+
+void Backend::copySelectedMessages() {
+    const QVector<StoredMessage> msgs = m_messagesModel.selectedMessages();
+    if (msgs.isEmpty())
+        return;
+    const QString direct = m_activeThread ? m_activeThread->title : QString();
+    const ClipboardTranscript t = formatTranscript(msgs, m_messagesModel.isGroup(), direct, tr("Me"));
+    auto *data = new QMimeData;
+    data->setText(t.plain);
+    data->setHtml(t.html);
+    if (auto *cb = QGuiApplication::clipboard()) {
+        cb->setMimeData(data);
+        setNotice(tr("Copied %n message(s)", nullptr, int(msgs.size())), 2200);
+    } else {
+        delete data;
+    }
 }
 
 void Backend::copyText(const QString &text) {

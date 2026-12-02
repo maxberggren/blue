@@ -152,9 +152,13 @@ main() {
         fi
         run flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
         fetch "https://github.com/$REPO/releases/latest/download/blue-$ARCH.flatpak" "$TMP/blue.flatpak"
-        # --reinstall works for first installs, upgrades and same-version reruns
-        # alike, and keeps your messages (they live in ~/.var/app).
-        run flatpak install --user --noninteractive --reinstall "$TMP/blue.flatpak"
+        # Bundles can't be upgraded in place on every Flatpak version, so replace
+        # the app. Uninstalling without --delete-data keeps your messages
+        # (they live in ~/.var/app/$APP_ID).
+        if flatpak info --user "$APP_ID" >/dev/null 2>&1; then
+            run flatpak uninstall --user --noninteractive "$APP_ID"
+        fi
+        run flatpak install --user --noninteractive "$TMP/blue.flatpak"
 
         # A `blue` command for the terminal (blue doctor, blue send, blue mcp …).
         BIN="$HOME/.local/bin"

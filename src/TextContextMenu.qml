@@ -37,8 +37,8 @@ Popup {
         selEnd = item.selectionEnd
         const p = item.mapToItem(parent, px, py)
         // implicitHeight is not laid out until first shown, so compute it:
-        // editable = 5 rows + separator, read-only = 2 rows (32px rows, 2px spacing).
-        const h = !item.readOnly ? (5 * 32 + 5 + 5 * 2 + 8) : (2 * 32 + 2 + 8)
+        // editable = 5 rows + separator, read-only = 2 rows (32px rows, no spacing).
+        const h = !item.readOnly ? (5 * 32 + 5 + 8) : (2 * 32 + 8)
         anchorY = p.y
         x = Math.max(8, Math.min(p.x, parent.width - width - 8))
         y = placeY(h)
@@ -70,12 +70,12 @@ Popup {
 
     enter: Transition {
         ParallelAnimation {
-            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
-            NumberAnimation { property: "scale"; from: 0.96 * backend.uiZoom; to: backend.uiZoom; duration: 110; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 70; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.96 * backend.uiZoom; to: backend.uiZoom; duration: 70; easing.type: Easing.OutCubic }
         }
     }
     exit: Transition {
-        NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 90; easing.type: Easing.OutCubic }
+        NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 60; easing.type: Easing.OutCubic }
     }
 
     background: Rectangle {
@@ -98,8 +98,7 @@ Popup {
         radius: theme.smallRadius
         opacity: active ? 1.0 : 0.4
         color: active && rowArea.containsMouse ? theme.surfaceHover : "transparent"
-        Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
-
+        
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 10
@@ -145,7 +144,8 @@ Popup {
     }
 
     contentItem: ColumnLayout {
-        spacing: 2
+        // No gaps between rows, so the highlight never drops out while moving.
+        spacing: 0
 
         MenuRow {
             visible: menu.editable

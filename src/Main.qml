@@ -154,12 +154,12 @@ ApplicationWindow {
 
         enter: Transition {
             ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.96 * backend.uiZoom; to: backend.uiZoom; duration: 110; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 70; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.96 * backend.uiZoom; to: backend.uiZoom; duration: 70; easing.type: Easing.OutCubic }
             }
         }
         exit: Transition {
-            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 90; easing.type: Easing.InCubic }
+            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 60; easing.type: Easing.InCubic }
         }
 
         background: Rectangle {
@@ -170,15 +170,15 @@ ApplicationWindow {
         }
 
         contentItem: ColumnLayout {
-            spacing: 2
+            // No gaps between rows, so the highlight never drops out while moving.
+            spacing: 0
 
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 32
                 radius: theme.smallRadius
                 color: avSetPhotoArea.containsMouse ? theme.surfaceHover : "transparent"
-                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
-
+                
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
@@ -221,8 +221,7 @@ ApplicationWindow {
                 implicitHeight: 32
                 radius: theme.smallRadius
                 color: avRandArea.containsMouse ? theme.surfaceHover : "transparent"
-                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
-
+                
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
@@ -265,8 +264,7 @@ ApplicationWindow {
                     return avatarMenu.targetKey.length > 0 && backend.hasCustomAvatarOverride(avatarMenu.targetKey)
                 }
                 color: avResetArea.containsMouse ? theme.surfaceHover : "transparent"
-                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
-
+                
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
@@ -339,12 +337,12 @@ ApplicationWindow {
 
         enter: Transition {
             ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.96 * backend.uiZoom; to: backend.uiZoom; duration: 110; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 70; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.96 * backend.uiZoom; to: backend.uiZoom; duration: 70; easing.type: Easing.OutCubic }
             }
         }
         exit: Transition {
-            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 90; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 60; easing.type: Easing.OutCubic }
         }
 
         background: Rectangle {
@@ -355,7 +353,8 @@ ApplicationWindow {
         }
 
         contentItem: ColumnLayout {
-            spacing: 2
+            // No gaps between rows, so the highlight never drops out while moving.
+            spacing: 0
 
             // Pin / Unpin
             Rectangle {
@@ -363,8 +362,7 @@ ApplicationWindow {
                 implicitHeight: 32
                 radius: theme.smallRadius
                 color: pinArea.containsMouse ? theme.surfaceHover : "transparent"
-                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
-
+                
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
@@ -409,8 +407,7 @@ ApplicationWindow {
                 implicitHeight: 32
                 radius: theme.smallRadius
                 color: renameArea.containsMouse ? theme.surfaceHover : "transparent"
-                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
-
+                
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
@@ -456,8 +453,7 @@ ApplicationWindow {
                 radius: theme.smallRadius
                 visible: threadMenu.targetUnread > 0
                 color: readArea.containsMouse ? theme.surfaceHover : "transparent"
-                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
-
+                
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
@@ -501,8 +497,7 @@ ApplicationWindow {
                 implicitHeight: 32
                 radius: theme.smallRadius
                 color: photoArea.containsMouse ? theme.surfaceHover : "transparent"
-                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
-
+                
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
@@ -546,8 +541,7 @@ ApplicationWindow {
                 implicitHeight: 32
                 radius: theme.smallRadius
                 color: randPhotoArea.containsMouse ? theme.surfaceHover : "transparent"
-                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
-
+                
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
@@ -591,8 +585,7 @@ ApplicationWindow {
                     return threadMenu.targetKey.length > 0 && backend.hasCustomAvatarOverride(threadMenu.targetKey)
                 }
                 color: resetPhotoArea.containsMouse ? theme.surfaceHover : "transparent"
-                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
-
+                
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
@@ -646,8 +639,7 @@ ApplicationWindow {
                 implicitHeight: 32
                 radius: theme.smallRadius
                 color: delArea.containsMouse ? theme.danger : "transparent"
-                Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
-
+                
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 10
@@ -718,8 +710,7 @@ ApplicationWindow {
                     implicitHeight: 32
                     radius: theme.smallRadius
                     color: nameArea.containsMouse ? theme.surfaceHover : "transparent"
-                    Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
-
+                    
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 10
@@ -975,7 +966,9 @@ ApplicationWindow {
                             Layout.fillHeight: true
                             clip: true
                             model: backend.threads
-                            spacing: 2
+                            // Rows touch (the 2px gap is drawn inside each row) so hovering
+                            // never drops out between conversations.
+                            spacing: 0
                             topMargin: 6
                             bottomMargin: 6
                             ScrollBar.vertical: ThinScrollBar {}
@@ -1009,18 +1002,22 @@ ApplicationWindow {
 
                                 readonly property bool selected: backend.activeThreadKey === threadKey
                                 width: threadList.width
-                                height: 62
+                                height: 64
+
+                                HoverHandler { id: rowHover }
 
                                 Rectangle {
                                     anchors.fill: parent
+                                    anchors.topMargin: 1
+                                    anchors.bottomMargin: 1
                                     anchors.leftMargin: 6
                                     anchors.rightMargin: 6
                                     radius: theme.radius
                                     clip: true
                                     color: selected ? theme.selection
-                                         : (rowMouse.containsMouse ? theme.surface : "transparent")
+                                         : (rowHover.hovered || rowMouse.containsMouse ? theme.surface : "transparent")
 
-                                    Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                    Behavior on color { ColorAnimation { duration: 60; easing.type: Easing.OutCubic } }
 
                                     // Subtle left accent indicator on selected row
                                     Rectangle {

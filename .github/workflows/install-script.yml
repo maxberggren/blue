@@ -1,0 +1,59 @@
+name: Install script
+
+# Runs install.sh for real on fresh systems (no Bluetooth hardware in CI, so
+# service restarts are expected to warn) and checks the result.
+on:
+  push:
+    branches: [master, main]
+    paths: [install.sh, .github/workflows/install-script.yml]
+  workflow_dispatch:
+
+jobs:
+  install:
+    name: ${{ matrix.distro }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: ubuntu-24.04
+            image: ubuntu:24.04
+            prep: apt-get update && apt-get install -y curl ca-certificates
+            expect: flatpak
+          - distro: fedora
+            image: fedora:latest
+            prep: dnf install -y curl
+            expect: flatpak
+          - distro: arch
+            image: archlinux:base-devel
+            prep: pacman -Syu --noconfirm curl
+            expect: native
+    container:
+      image: ${{ matrix.image }}
+      options: --privileged
+    steps:
+      - name: Prepare
+        run: ${{ matrix.prep }}
+
+      - uses: actions/checkout@v4
+
+      - name: Run install.sh (piped, like users do)
+        run: cat install.sh | sh
+
+      - name: BlueZ configured for iPhone
+        run: |
+          grep -E '^Class = 0x240408' /etc/bluetooth/main.conf
+          grep -E '^Experimental = true' /etc/bluetooth/main.conf
+
+      - name: Blue installed
+        run: |
+          if [ "${{ matrix.expect }}" = flatpak ]; then
+            flatpak list --user --app | grep io.github.maxberggren.Blue
+            "$HOME/.local/bin/blue" --help | grep doctor
+          else
+            pacman -Q blue
+            blue --help | grep doctor
+          fi
+
+      - name: Running it again updates cleanly
+        run: cat install.sh | sh

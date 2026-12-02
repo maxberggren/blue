@@ -16,61 +16,37 @@
 
 ## Install
 
-Blue runs on any Linux desktop (GNOME, KDE, Hyprland/Omarchy, …) with BlueZ. Setup is three steps.
-
-### 1. Set up Bluetooth (once per computer)
+Paste this into a terminal on any Linux distribution:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/maxberggren/blue/master/bin/setup-bluetooth | sh
+curl -fsSL https://raw.githubusercontent.com/maxberggren/blue/master/install.sh | sh
 ```
 
-This installs BlueZ and its OBEX service with your package manager (pacman, apt, dnf or zypper),
-sets `Class = 0x240408` and `Experimental = true` in `/etc/bluetooth/main.conf` (iOS needs these
-before it shares Messages, notifications and group names), and restarts Bluetooth. It asks for
-your password and is safe to run again. Prefer to do it by hand? Install Blue first and run
-`blue doctor`: it checks each piece and prints the exact command for anything missing.
+It figures out your system and does everything: installs Bluetooth support, configures it for
+the iPhone, installs Blue (the native package on Arch-based systems, the Flatpak everywhere
+else), and checks the result. It asks for your password once. Run the same command again to
+update. To see what it would do first, add `-s -- --dry-run` after `sh`.
 
-### 2. Install Blue
+Then pair your iPhone:
 
-**Ubuntu, Debian, Fedora, Mint, Pop!_OS, openSUSE and any other distribution: Flatpak**
-
-```bash
-flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-curl -fL "https://github.com/maxberggren/blue/releases/latest/download/blue-$(uname -m).flatpak" -o /tmp/blue.flatpak
-flatpak install --user -y /tmp/blue.flatpak
-```
-
-Blue then appears in your app launcher. To use the command line, add
-`alias blue='flatpak run io.github.maxberggren.Blue'` to your shell config. Updating is the same
-three commands.
-
-**Arch, Omarchy, Manjaro, EndeavourOS: native package**
-
-```bash
-URL=$(curl -fsSL https://api.github.com/repos/maxberggren/blue/releases/latest \
-  | grep -oE "https://[^\"]+blue-[^\"]+$(uname -m)\.pkg\.tar\.zst" | head -n1)
-curl -fL "$URL" -o /tmp/blue.pkg.tar.zst
-sudo pacman -U /tmp/blue.pkg.tar.zst
-```
-
-**Any distribution: build from source**
-
-```bash
-git clone https://github.com/maxberggren/blue.git && cd blue
-./bin/install   # installs build dependencies, builds, and installs
-```
-
-On Arch this installs a pacman package; elsewhere it installs to `/usr/local`. It needs Qt 6.4 or
-newer, which every current distribution ships.
-
-### 3. Pair your iPhone
-
-1. Open Blue, press `S` (or `Ctrl+S`), click **Scan** and pick your iPhone. Confirm the code on both devices.
+1. Open Blue from your app launcher, press `S`, click **Scan** and pick your iPhone.
 2. On the iPhone open **Settings → Bluetooth → (i)** next to this computer and turn on
    **Show Notifications** and **Sync Contacts**.
 
-If something isn't working, the setup sheet (`S`) shows what is missing on this computer with a
-copy button for each fix, and `blue doctor` prints the same in a terminal.
+Something not working? Press `S` in Blue or run `blue doctor`; both show what's missing with
+the command to fix it.
+
+<details>
+<summary>Build from source instead</summary>
+
+```bash
+git clone https://github.com/maxberggren/blue.git && cd blue
+./bin/setup-bluetooth   # Bluetooth part of install.sh
+./bin/install           # build dependencies, build, install (pacman package on Arch, /usr/local elsewhere)
+```
+
+Needs Qt 6.4 or newer, which every current distribution ships.
+</details>
 
 ## Keyboard shortcuts
 

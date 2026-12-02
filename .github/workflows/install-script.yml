@@ -18,11 +18,11 @@ jobs:
         include:
           - distro: ubuntu-24.04
             image: ubuntu:24.04
-            prep: apt-get update && apt-get install -y curl ca-certificates
+            prep: apt-get update && apt-get install -y curl ca-certificates dbus
             expect: flatpak
           - distro: fedora
             image: fedora:latest
-            prep: dnf install -y curl
+            prep: dnf install -y curl dbus-daemon
             expect: flatpak
           - distro: arch
             image: archlinux:base-devel
@@ -49,11 +49,18 @@ jobs:
         run: |
           if [ "${{ matrix.expect }}" = flatpak ]; then
             flatpak list --user --app | grep io.github.maxberggren.Blue
-            "$HOME/.local/bin/blue" --help | grep doctor
+            # Desktops always have a session bus; CI containers need one for flatpak run.
+            dbus-run-session -- "$HOME/.local/bin/blue" --help | grep doctor
           else
             pacman -Q blue
             blue --help | grep doctor
           fi
 
       - name: Running it again updates cleanly
-        run: cat install.sh | sh
+        run: |
+          cat install.sh | sh
+          if [ "${{ matrix.expect }}" = flatpak ]; then
+            flatpak list --user --app | grep io.github.maxberggren.Blue
+          else
+            pacman -Q blue
+          fi

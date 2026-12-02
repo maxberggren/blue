@@ -152,7 +152,9 @@ main() {
         fi
         run flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
         fetch "https://github.com/$REPO/releases/latest/download/blue-$ARCH.flatpak" "$TMP/blue.flatpak"
-        run flatpak install --user --noninteractive --or-update "$TMP/blue.flatpak"
+        # --reinstall works for first installs, upgrades and same-version reruns
+        # alike, and keeps your messages (they live in ~/.var/app).
+        run flatpak install --user --noninteractive --reinstall "$TMP/blue.flatpak"
 
         # A `blue` command for the terminal (blue doctor, blue send, blue mcp …).
         BIN="$HOME/.local/bin"

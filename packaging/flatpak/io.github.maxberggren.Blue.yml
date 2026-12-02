@@ -2,9 +2,9 @@ app-id: io.github.maxberggren.Blue
 runtime: org.kde.Platform
 runtime-version: '6.10'
 sdk: org.kde.Sdk
-command: blue
-rename-desktop-file: blue.desktop
-rename-icon: blue
+command: blue-messages
+rename-desktop-file: blue-messages.desktop
+rename-icon: blue-messages
 finish-args:
   - --share=ipc
   - --socket=wayland
@@ -20,14 +20,14 @@ finish-args:
   - --filesystem=xdg-config/omarchy:ro
   - --filesystem=~/.local/state/omarchy:ro
 modules:
-  - name: blue
+  - name: blue-messages
     buildsystem: simple
     build-commands:
       - qmake6 blue.pro || qmake blue.pro
       - make -j${FLATPAK_BUILDER_N_JOBS}
-      - install -Dm755 blue ${FLATPAK_DEST}/bin/blue
-      - install -Dm644 packaging/linux/blue.desktop ${FLATPAK_DEST}/share/applications/blue.desktop
-      - install -Dm644 packaging/linux/blue.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/blue.svg
+      - install -Dm755 blue-messages ${FLATPAK_DEST}/bin/blue-messages
+      - install -Dm644 packaging/linux/blue-messages.desktop ${FLATPAK_DEST}/share/applications/blue-messages.desktop
+      - install -Dm644 packaging/linux/blue-messages.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/blue-messages.svg
       - install -Dm644 packaging/linux/io.github.maxberggren.Blue.metainfo.xml ${FLATPAK_DEST}/share/metainfo/io.github.maxberggren.Blue.metainfo.xml
       - install -Dm644 LICENSE ${FLATPAK_DEST}/share/licenses/io.github.maxberggren.Blue/LICENSE
     sources:

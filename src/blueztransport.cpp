@@ -1,6 +1,8 @@
 #include "blueztransport.h"
 #include "platform.h"
 
+#include <QGuiApplication>
+
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
 #include <QDBusMessage>
@@ -1808,8 +1810,12 @@ void BluezTransport::showDesktopNotification(const QString &title, const QString
     QDBusMessage msg = QDBusMessage::createMethodCall(
         "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
         "org.freedesktop.Notifications", "Notify");
+    // Matches the installed launcher and its icon: blue-messages natively,
+    // the app ID in Flatpak.
+    const QString desktopEntry = QGuiApplication::desktopFileName().isEmpty()
+                                     ? QStringLiteral("blue-messages") : QGuiApplication::desktopFileName();
     QVariantMap hints;
-    hints.insert(QStringLiteral("desktop-entry"), QStringLiteral("blue"));
+    hints.insert(QStringLiteral("desktop-entry"), desktopEntry);
     if (!iconPath.isEmpty())
         hints.insert(QStringLiteral("image-path"), iconPath);
     const QStringList actions = threadKey.isEmpty()
@@ -1817,7 +1823,7 @@ void BluezTransport::showDesktopNotification(const QString &title, const QString
                                     : QStringList{QStringLiteral("default"), tr("Open")};
     msg << QStringLiteral("Blue")
         << quint32(0)
-        << (iconPath.isEmpty() ? QStringLiteral("blue") : iconPath)
+        << (iconPath.isEmpty() ? desktopEntry : iconPath)
         << title
         << body
         << actions

@@ -81,8 +81,8 @@ QJsonObject McpServer::handleInitialize(const QJsonValue &id) {
         {"tools", QJsonObject{{"listChanged", false}}},
     };
     result["serverInfo"] = QJsonObject{
-        {"name", QStringLiteral("blue")},
-        {"version", QStringLiteral("0.2.2")},
+        {"name", QStringLiteral("blue-messages")},
+        {"version", QStringLiteral("0.2.3")},
     };
     return {{"jsonrpc", "2.0"}, {"id", id}, {"result", result}};
 }
@@ -277,7 +277,7 @@ QJsonObject McpServer::handleToolsCall(const QJsonValue &id, const QJsonObject &
 
     if (name == QStringLiteral("blue_send_message")) {
         if (!m_allowSend)
-            return toolResultText(id, QStringLiteral("Sending is disabled. Start MCP with 'blue mcp --allow-send' to enable."), true);
+            return toolResultText(id, QStringLiteral("Sending is disabled. Start MCP with 'blue-messages mcp --allow-send' to enable."), true);
         const QString targetArg = args.value(QStringLiteral("target")).toString();
         const QString message = args.value(QStringLiteral("message")).toString().trimmed();
         if (message.isEmpty())

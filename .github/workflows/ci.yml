@@ -63,6 +63,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          bundle: blue-x86_64.flatpak
+          bundle: blue-messages-x86_64.flatpak
           manifest-path: packaging/flatpak/io.github.maxberggren.Blue.yml
           cache-key: flatpak-builder-${{ github.sha }}

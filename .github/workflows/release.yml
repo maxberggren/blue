@@ -54,12 +54,12 @@ jobs:
           su - builder -c "cd '$PWD/pkgbuild' && PKGEXT='.pkg.tar.zst' makepkg -f --noconfirm --nodeps"
 
           mkdir -p dist
-          cp pkgbuild/blue-*.pkg.tar.* dist/
+          cp pkgbuild/blue-messages-*.pkg.tar.* dist/
           ls -lh dist/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: blue-${{ matrix.arch }}
+          name: blue-messages-${{ matrix.arch }}
           path: dist/*
 
   build-flatpak:
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          bundle: blue-${{ matrix.arch }}.flatpak
+          bundle: blue-messages-${{ matrix.arch }}.flatpak
           manifest-path: packaging/flatpak/io.github.maxberggren.Blue.yml
           arch: ${{ matrix.arch }}
           cache-key: flatpak-builder-${{ matrix.arch }}-${{ github.sha }}
@@ -87,10 +87,10 @@ jobs:
       - name: Stage bundle
         run: |
           mkdir -p dist
-          cp blue-${{ matrix.arch }}.flatpak dist/
+          cp blue-messages-${{ matrix.arch }}.flatpak dist/
       - uses: actions/upload-artifact@v4
         with:
-          name: blue-flatpak-${{ matrix.arch }}
+          name: blue-messages-flatpak-${{ matrix.arch }}
           path: dist/*
 
   publish:

@@ -13,6 +13,10 @@ install_build_deps
 
 if [ "$DISTRO_FAMILY" = arch ]; then
     "$ROOT/bin/build"
+    # The package used to be called `blue` (also an unrelated AUR package).
+    if pacman -Qi blue 2>/dev/null | grep -q 'iPhone over Bluetooth'; then
+        sudo pacman -R --noconfirm blue
+    fi
     cd "$ROOT/pkgbuild"
     exec makepkg -fsi "$@"
 fi
@@ -20,9 +24,9 @@ fi
 "$ROOT/bin/build"
 PREFIX="${PREFIX:-/usr/local}"
 echo "==> Installing to $PREFIX (needs sudo)"
-sudo install -Dm755 "$ROOT/build/blue" "$PREFIX/bin/blue"
-sudo install -Dm644 "$ROOT/packaging/linux/blue.desktop" "$PREFIX/share/applications/blue.desktop"
-sudo install -Dm644 "$ROOT/packaging/linux/blue.svg" "$PREFIX/share/icons/hicolor/scalable/apps/blue.svg"
+sudo install -Dm755 "$ROOT/build/blue-messages" "$PREFIX/bin/blue-messages"
+sudo install -Dm644 "$ROOT/packaging/linux/blue-messages.desktop" "$PREFIX/share/applications/blue-messages.desktop"
+sudo install -Dm644 "$ROOT/packaging/linux/blue-messages.svg" "$PREFIX/share/icons/hicolor/scalable/apps/blue-messages.svg"
 command -v update-desktop-database >/dev/null 2>&1 && sudo update-desktop-database -q "$PREFIX/share/applications" || true
 command -v gtk-update-icon-cache >/dev/null 2>&1 && sudo gtk-update-icon-cache -q -t "$PREFIX/share/icons/hicolor" || true
-echo "Installed $PREFIX/bin/blue"
+echo "Installed $PREFIX/bin/blue-messages"

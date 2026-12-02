@@ -41,7 +41,7 @@ namespace {
 
 void usage(FILE *out) {
     std::fputs(
-        "Usage: blue [command] [options]\n"
+        "Usage: blue-messages [command] [options]\n"
         "\n"
         "Commands:\n"
         "  open [--demo]                                 Launch the messaging window (default)\n"
@@ -62,7 +62,7 @@ void usage(FILE *out) {
         "  mcp [--allow-send]                            Run an MCP (Model Context Protocol) JSON-RPC stdio server\n"
         "  screenshot <out.png> [--live-theme] [--setup] [--new-chat] [--help-overlay] [--lang CODE] [--size WxH]\n"
         "                                                Render the window offscreen with demo data\n"
-        "  skill install                                 Install the Blue agent skill to ~/.agents/skills/blue/\n"
+        "  skill install                                 Install the Blue agent skill to ~/.agents/skills/blue-messages/\n"
         "\n"
         "Target resolution:\n"
         "  <target> can be a thread key (addr:+46...), a phone number or Apple ID email,\n"
@@ -144,7 +144,7 @@ void printTargetError(const blue::ResolvedTarget &res, bool json) {
             o["candidates"] = QJsonArray::fromStringList(res.ambiguousCandidates);
         std::fputs(QJsonDocument(o).toJson(QJsonDocument::Indented).constData(), stdout);
     } else {
-        std::fprintf(stderr, "blue: %s\n", res.error.toUtf8().constData());
+        std::fprintf(stderr, "blue-messages: %s\n", res.error.toUtf8().constData());
         for (const QString &c : res.ambiguousCandidates)
             std::fprintf(stderr, "  - %s\n", c.toUtf8().constData());
     }
@@ -210,7 +210,7 @@ int cmdMessages(int argc, char **argv) {
     const int limit = intOption(argc, argv, "--limit", 30, 1, 500);
     const QStringList args = positionalArgs(argc, argv, 2);
     if (args.isEmpty()) {
-        std::fprintf(stderr, "Usage: blue messages <target> [--json] [--limit N]\n");
+        std::fprintf(stderr, "Usage: blue-messages messages <target> [--json] [--limit N]\n");
         return 1;
     }
 
@@ -270,7 +270,7 @@ int cmdSearch(int argc, char **argv) {
     const int limit = intOption(argc, argv, "--limit", 50, 1, 500);
     const QStringList args = positionalArgs(argc, argv, 2);
     if (args.isEmpty()) {
-        std::fprintf(stderr, "Usage: blue search <query> [--json] [--limit N]\n");
+        std::fprintf(stderr, "Usage: blue-messages search <query> [--json] [--limit N]\n");
         return 1;
     }
 
@@ -351,7 +351,7 @@ int cmdRead(int argc, char **argv) {
     app.setApplicationName("blue");
     const QStringList args = positionalArgs(argc, argv, 2);
     if (args.isEmpty()) {
-        std::fprintf(stderr, "Usage: blue read <target>\n");
+        std::fprintf(stderr, "Usage: blue-messages read <target>\n");
         return 1;
     }
 
@@ -437,7 +437,7 @@ int cmdDoctor(int argc, char **argv) {
     if (failing == 0)
         std::printf("\n%s%s%s\n", green, warnings ? "Everything is set up (see the note above)." : "Everything looks good.", reset);
     else
-        std::printf("\n%s%d problem%s.%s Run the fix commands above, then run %sblue doctor%s again.\n",
+        std::printf("\n%s%d problem%s.%s Run the fix commands above, then run %sblue-messages doctor%s again.\n",
                     red, failing, failing == 1 ? "" : "s", reset, bold, reset);
     return failing == 0 ? 0 : 1;
 }
@@ -505,7 +505,7 @@ int cmdSend(int argc, char **argv) {
     const QStringList args = positionalArgs(argc, argv, 2);
 
     if (args.isEmpty()) {
-        std::fprintf(stderr, "Usage: blue send <target> <message...> [--stdin] [--json] [--timeout S]\n");
+        std::fprintf(stderr, "Usage: blue-messages send <target> <message...> [--stdin] [--json] [--timeout S]\n");
         return 1;
     }
 
@@ -526,7 +526,7 @@ int cmdSend(int argc, char **argv) {
             o["error"] = err;
             std::fputs(QJsonDocument(o).toJson(QJsonDocument::Indented).constData(), stdout);
         } else {
-            std::fprintf(stderr, "blue: %s\n", err.toUtf8().constData());
+            std::fprintf(stderr, "blue-messages: %s\n", err.toUtf8().constData());
         }
         return 1;
     };
@@ -544,7 +544,7 @@ int cmdSend(int argc, char **argv) {
         } else if (ok) {
             std::fprintf(stdout, "Sent to %s\n", reply->value(QStringLiteral("title")).toString().toUtf8().constData());
         } else {
-            std::fprintf(stderr, "blue: %s\n", reply->value(QStringLiteral("error")).toString().toUtf8().constData());
+            std::fprintf(stderr, "blue-messages: %s\n", reply->value(QStringLiteral("error")).toString().toUtf8().constData());
         }
         return ok ? 0 : 1;
     }
@@ -553,7 +553,7 @@ int cmdSend(int argc, char **argv) {
         if (json)
             std::fputs("{\"ok\": false, \"status\": \"uncertain\", \"error\": \"No reply from the open Blue window; check Messages on your iPhone before retrying.\"}\n", stdout);
         else
-            std::fprintf(stderr, "blue: no reply from the open Blue window; check Messages on your iPhone before retrying.\n");
+            std::fprintf(stderr, "blue-messages: no reply from the open Blue window; check Messages on your iPhone before retrying.\n");
         return 1;
     }
 
@@ -572,7 +572,7 @@ int cmdSend(int argc, char **argv) {
     const QString targetAddr = store.meta(QStringLiteral("target_address"));
     const QString targetName = store.meta(QStringLiteral("target_name"));
     if (targetAddr.isEmpty())
-        return fail(QStringLiteral("No iPhone paired yet. Run 'blue' and pair your iPhone in Setup (S)."));
+        return fail(QStringLiteral("No iPhone paired yet. Run 'blue-messages' and pair your iPhone in Setup (S)."));
 
     blue::BluezTransport transport;
     transport.setTargetDevice(targetAddr, targetName);
@@ -653,7 +653,7 @@ int cmdSend(int argc, char **argv) {
     } else if (ok) {
         std::fprintf(stdout, "Sent to %s\n", target.title.toUtf8().constData());
     } else {
-        std::fprintf(stderr, "blue: %s (%s)\n", sendError.toUtf8().constData(), outcome.toUtf8().constData());
+        std::fprintf(stderr, "blue-messages: %s (%s)\n", sendError.toUtf8().constData(), outcome.toUtf8().constData());
     }
     return ok ? 0 : 1;
 }
@@ -682,7 +682,7 @@ int cmdSync(int argc, char **argv) {
 
     blue::Backend backend;
     if (backend.targetAddress().isEmpty()) {
-        std::fprintf(stderr, "blue: no iPhone paired yet.\n");
+        std::fprintf(stderr, "blue-messages: no iPhone paired yet.\n");
         return 1;
     }
 
@@ -746,7 +746,7 @@ int cmdWatch(int argc, char **argv) {
     const QString targetAddr = store.meta(QStringLiteral("target_address"));
     const QString targetName = store.meta(QStringLiteral("target_name"));
     if (targetAddr.isEmpty()) {
-        std::fprintf(stderr, "blue: no iPhone paired yet.\n");
+        std::fprintf(stderr, "blue-messages: no iPhone paired yet.\n");
         return 1;
     }
 
@@ -780,7 +780,7 @@ int cmdWatch(int argc, char **argv) {
     });
 
     if (!json)
-        std::fprintf(stderr, "blue: watching for incoming messages from %s (Ctrl+C to stop)...\n",
+        std::fprintf(stderr, "blue-messages: watching for incoming messages from %s (Ctrl+C to stop)...\n",
                      (targetName.isEmpty() ? targetAddr : targetName).toUtf8().constData());
     transport.start();
     return app.exec();
@@ -791,18 +791,18 @@ int cmdDraft(int argc, char **argv) {
     app.setApplicationName("blue");
     const QStringList args = positionalArgs(argc, argv, 2);
     if (args.size() < 2) {
-        std::fprintf(stderr, "Usage: blue draft <target> <message...>\n");
+        std::fprintf(stderr, "Usage: blue-messages draft <target> <message...>\n");
         return 1;
     }
     const QString targetArg = args.first();
     const QString body = args.mid(1).join(QLatin1Char(' ')).trimmed();
     const auto reply = blue::ipcRequest({{"op", "draft"}, {"target", targetArg}, {"body", body}}, 5000);
     if (!reply) {
-        std::fprintf(stderr, "blue: Blue desktop window is not running — open Blue first to stage a draft.\n");
+        std::fprintf(stderr, "blue-messages: Blue desktop window is not running — open Blue first to stage a draft.\n");
         return 1;
     }
     if (!reply->value(QStringLiteral("ok")).toBool()) {
-        std::fprintf(stderr, "blue: %s\n", reply->value(QStringLiteral("error")).toString().toUtf8().constData());
+        std::fprintf(stderr, "blue-messages: %s\n", reply->value(QStringLiteral("error")).toString().toUtf8().constData());
         return 1;
     }
     std::fprintf(stdout, "Drafted for %s\n", reply->value(QStringLiteral("title")).toString().toUtf8().constData());
@@ -818,31 +818,38 @@ int cmdMcp(int argc, char **argv) {
 }
 
 int cmdSkillInstall() {
-    const QString dirPath = QDir::homePath() + "/.agents/skills/blue";
+    const QString dirPath = QDir::homePath() + "/.agents/skills/blue-messages";
     QDir().mkpath(dirPath);
     QFile f(dirPath + "/SKILL.md");
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        std::fprintf(stderr, "blue: could not write %s/SKILL.md\n", dirPath.toUtf8().constData());
+        std::fprintf(stderr, "blue-messages: could not write %s/SKILL.md\n", dirPath.toUtf8().constData());
         return 1;
     }
     f.write("---\n"
-            "name: blue\n"
-            "description: Read, search, sync, watch, and send iPhone iMessage/SMS/RCS messages over Bluetooth with blue.\n"
+            "name: blue-messages\n"
+            "description: Read, search, sync, watch, and send iPhone iMessage/SMS/RCS messages over Bluetooth with the blue-messages command.\n"
             "---\n\n"
             "# Blue CLI\n\n"
-            "- `blue status --json` — inspect BlueZ, OBEX, MAP, PBAP, ANCS, and unread count\n"
-            "- `blue threads [--json] [--search Q] [--unread] [--limit N]` — list conversations\n"
-            "- `blue messages <target> [--json] [--limit N]` — read recent messages in a conversation (target: name, phone/email, or threadKey)\n"
-            "- `blue send <target> <message...> [--stdin] [--json]` — send an iMessage/SMS/RCS via paired iPhone\n"
-            "- `blue draft <target> <message...>` — pre-fill a draft in the running Blue window\n"
-            "- `blue read <target>` — mark a conversation as read\n"
-            "- `blue search <query> [--json] [--limit N]` — search message bodies across all conversations\n"
-            "- `blue contacts [--json] [--search Q] [--limit N]` — list or search synced iPhone contacts\n"
-            "- `blue sync [--contacts] [--inbox] [--json]` — sync inbox and/or contacts over Bluetooth\n"
-            "- `blue watch [--json]` — stream live incoming messages (NDJSON with `--json`)\n"
-            "- `blue mcp [--allow-send]` — run an MCP JSON-RPC stdio server for local AI agents\n"
-            "- `blue open` — launch the desktop messaging client\n");
+            "- `blue-messages status --json` — inspect BlueZ, OBEX, MAP, PBAP, ANCS, and unread count\n"
+            "- `blue-messages threads [--json] [--search Q] [--unread] [--limit N]` — list conversations\n"
+            "- `blue-messages messages <target> [--json] [--limit N]` — read recent messages in a conversation (target: name, phone/email, or threadKey)\n"
+            "- `blue-messages send <target> <message...> [--stdin] [--json]` — send an iMessage/SMS/RCS via paired iPhone\n"
+            "- `blue-messages draft <target> <message...>` — pre-fill a draft in the running Blue window\n"
+            "- `blue-messages read <target>` — mark a conversation as read\n"
+            "- `blue-messages search <query> [--json] [--limit N]` — search message bodies across all conversations\n"
+            "- `blue-messages contacts [--json] [--search Q] [--limit N]` — list or search synced iPhone contacts\n"
+            "- `blue-messages sync [--contacts] [--inbox] [--json]` — sync inbox and/or contacts over Bluetooth\n"
+            "- `blue-messages watch [--json]` — stream live incoming messages (NDJSON with `--json`)\n"
+            "- `blue-messages mcp [--allow-send]` — run an MCP JSON-RPC stdio server for local AI agents\n"
+            "- `blue-messages open` — launch the desktop messaging client\n");
     f.close();
+    // The skill used to live in skills/blue, from before the command was renamed.
+    const QString oldDir = QDir::homePath() + "/.agents/skills/blue";
+    QFile oldSkill(oldDir + "/SKILL.md");
+    if (oldSkill.open(QIODevice::ReadOnly) && oldSkill.readAll().contains("# Blue CLI")) {
+        oldSkill.close();
+        QDir(oldDir).removeRecursively();
+    }
     std::fprintf(stdout, "Installed skill to %s/SKILL.md\n", dirPath.toUtf8().constData());
     return 0;
 }
@@ -856,7 +863,7 @@ int cmdScreenshot(int argc, char **argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication app(argc, argv);
     app.setApplicationName("blue");
-    app.setDesktopFileName("blue");
+    app.setDesktopFileName("blue-messages");
     QQuickStyle::setStyle("Material");
 
     QTemporaryDir tmp;
@@ -886,7 +893,7 @@ int cmdScreenshot(int argc, char **argv) {
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty()) {
-        std::fprintf(stderr, "blue: failed to load Main.qml\n");
+        std::fprintf(stderr, "blue-messages: failed to load Main.qml\n");
         return 1;
     }
 
@@ -909,7 +916,7 @@ int cmdScreenshot(int argc, char **argv) {
 
     const QImage img = window->grabWindow();
     if (img.isNull() || !img.save(outPath)) {
-        std::fprintf(stderr, "blue: failed to save screenshot to %s\n", outPath.toUtf8().constData());
+        std::fprintf(stderr, "blue-messages: failed to save screenshot to %s\n", outPath.toUtf8().constData());
         return 1;
     }
     std::fprintf(stdout, "Saved %s (%dx%d)\n", outPath.toUtf8().constData(), img.width(), img.height());
@@ -954,7 +961,7 @@ int main(int argc, char *argv[]) {
         if (std::strcmp(cmd, "skill") == 0 && argc >= 3 && std::strcmp(argv[2], "install") == 0)
             return cmdSkillInstall();
         if (std::strcmp(cmd, "open") != 0 && cmd[0] != '-') {
-            std::fprintf(stderr, "blue: unknown command '%s'\n\n", cmd);
+            std::fprintf(stderr, "blue-messages: unknown command '%s'\n\n", cmd);
             usage(stderr);
             return 1;
         }
@@ -962,10 +969,10 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.2.2");
+    app.setApplicationVersion("0.2.3");
     // The Wayland app_id must match the installed .desktop file for the dock icon.
     app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
-                               ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue"));
+                               ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue-messages"));
     app.setWindowIcon(QIcon::fromTheme(app.desktopFileName()));
 
     QQuickStyle::setStyle("Material");

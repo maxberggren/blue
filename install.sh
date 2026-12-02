@@ -8,7 +8,7 @@
 #   2. Sets Class = 0x240408 and Experimental = true in /etc/bluetooth/main.conf
 #      (iOS needs these for Messages, notifications and group names) and restarts Bluetooth.
 #   3. Installs Blue: the native package on Arch-based systems, the Flatpak everywhere else.
-#   4. Runs `blue doctor` to confirm everything is ready.
+#   4. Runs `blue-messages doctor` to confirm everything is ready.
 #
 # Options (after `sh -s --` when piping):
 #   --dry-run          print the commands instead of running them
@@ -138,12 +138,17 @@ main() {
 
     if [ "$METHOD" = native ]; then
         URL="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
-            | grep -oE "https://[^\"]+blue-[^\"]+-$ARCH\.pkg\.tar\.zst" | head -n1)"
+            | grep -oE "https://[^\"]+blue-messages-[^\"]+-$ARCH\.pkg\.tar\.zst" | head -n1)"
         [ -n "$URL" ] || die "Could not find the latest Blue package for $ARCH."
-        fetch "$URL" "$TMP/blue.pkg.tar.zst"
+        fetch "$URL" "$TMP/blue-messages.pkg.tar.zst"
+        # Blue's package used to be called `blue`, which is also the name of an
+        # unrelated AUR package. Replace ours (your messages are kept).
+        if pacman -Qi blue 2>/dev/null | grep -q 'iPhone over Bluetooth'; then
+            run $SUDO pacman -R --noconfirm blue
+        fi
         # pacman -U also pulls Qt and the other dependencies from your repos.
-        run $SUDO pacman -U --needed --noconfirm "$TMP/blue.pkg.tar.zst"
-        BLUE_CMD=blue
+        run $SUDO pacman -U --needed --noconfirm "$TMP/blue-messages.pkg.tar.zst"
+        BLUE_CMD=blue-messages
     else
         if ! command -v flatpak >/dev/null 2>&1; then
             echo "  Installing Flatpak first"
@@ -151,26 +156,30 @@ main() {
             FRESH_FLATPAK=1
         fi
         run flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-        fetch "https://github.com/$REPO/releases/latest/download/blue-$ARCH.flatpak" "$TMP/blue.flatpak"
+        fetch "https://github.com/$REPO/releases/latest/download/blue-messages-$ARCH.flatpak" "$TMP/blue-messages.flatpak"
         # Bundles can't be upgraded in place on every Flatpak version, so replace
         # the app. Uninstalling without --delete-data keeps your messages
         # (they live in ~/.var/app/$APP_ID).
         if flatpak info --user "$APP_ID" >/dev/null 2>&1; then
             run flatpak uninstall --user --noninteractive "$APP_ID"
         fi
-        run flatpak install --user --noninteractive "$TMP/blue.flatpak"
+        run flatpak install --user --noninteractive "$TMP/blue-messages.flatpak"
 
-        # A `blue` command for the terminal (blue doctor, blue send, blue mcp …).
+        # A `blue-messages` command for the terminal (doctor, send, mcp …).
         BIN="$HOME/.local/bin"
-        if [ ! -e "$BIN/blue" ] || grep -q "flatpak run $APP_ID" "$BIN/blue" 2>/dev/null; then
+        # Earlier versions called it `blue`; remove that if it's ours.
+        if grep -q "flatpak run $APP_ID" "$BIN/blue" 2>/dev/null; then
+            run rm -f "$BIN/blue"
+        fi
+        if [ ! -e "$BIN/blue-messages" ] || grep -q "flatpak run $APP_ID" "$BIN/blue-messages" 2>/dev/null; then
             run mkdir -p "$BIN"
             if [ "$DRY_RUN" = 1 ]; then
-                printf '  + write %s (runs: flatpak run %s)\n' "$BIN/blue" "$APP_ID"
+                printf '  + write %s (runs: flatpak run %s)\n' "$BIN/blue-messages" "$APP_ID"
             else
-                printf '#!/bin/sh\nexec flatpak run %s "$@"\n' "$APP_ID" > "$BIN/blue"
-                chmod +x "$BIN/blue"
+                printf '#!/bin/sh\nexec flatpak run %s "$@"\n' "$APP_ID" > "$BIN/blue-messages"
+                chmod +x "$BIN/blue-messages"
             fi
-            case ":$PATH:" in *":$BIN:"*) ;; *) warn "Add $BIN to your PATH to use the blue command." ;; esac
+            case ":$PATH:" in *":$BIN:"*) ;; *) warn "Add $BIN to your PATH to use the blue-messages command." ;; esac
         fi
         BLUE_CMD="flatpak run $APP_ID"
     fi

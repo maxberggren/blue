@@ -3,7 +3,7 @@ QT += core gui qml quick quickcontrols2 dbus svg network
 CONFIG += c++20 release
 QMAKE_CXXFLAGS_RELEASE += -O3 -flto=auto
 QMAKE_LFLAGS_RELEASE += -flto=auto
-TARGET = blue
+TARGET = blue-messages
 TEMPLATE = app
 
 CONFIG += link_pkgconfig

@@ -22,7 +22,7 @@
       <li>A command line and an MCP server for local AI agents</li>
     </ul>
     <p>
-      Requires BlueZ and the BlueZ OBEX service on the host. Run "blue doctor" or open the
+      Requires BlueZ and the BlueZ OBEX service on the host. Run "blue-messages doctor" or open the
       setup sheet for the exact commands for your distribution.
     </p>
   </description>
@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.3" date="2026-12-02">
+      <description><p>The package and command are now called blue-messages, so they no longer clash with the unrelated blue package on the AUR.</p></description>
+    </release>
     <release version="0.2.2" date="2026-12-02">
       <description><p>Colourful, easier to read blue doctor output.</p></description>
     </release>

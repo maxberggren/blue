@@ -52,10 +52,10 @@ jobs:
             # Desktops always run a system and a session bus; CI containers don't,
             # and flatpak run needs both for Blue's BlueZ/OBEX permissions.
             mkdir -p /run/dbus && dbus-daemon --system --fork
-            dbus-run-session -- "$HOME/.local/bin/blue" --help | grep doctor
+            dbus-run-session -- "$HOME/.local/bin/blue-messages" --help | grep doctor
           else
-            pacman -Q blue
-            blue --help | grep doctor
+            pacman -Q blue-messages
+            blue-messages --help | grep doctor
           fi
 
       - name: Running it again updates cleanly and keeps data
@@ -67,5 +67,5 @@ jobs:
             flatpak list --user --app | grep io.github.maxberggren.Blue
             grep -q keep "$DATA/marker"
           else
-            pacman -Q blue
+            pacman -Q blue-messages
           fi

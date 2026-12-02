@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.12" date="2026-12-02">
+      <description><p>Clicking anywhere outside a name you are editing saves it and closes the editor.</p></description>
+    </release>
     <release version="0.2.11" date="2026-12-02">
       <description><p>Renaming a conversation from the sidebar menu now edits the name right in the sidebar.</p></description>
     </release>

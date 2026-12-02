@@ -33,6 +33,7 @@ ApplicationWindow {
     property bool zoomBadgeVisible: false
     // Conversation being renamed in place in the sidebar ("" = none).
     property string sidebarRenameKey: ""
+    property Item sidebarRenameEditor: null
 
     Timer {
         id: zoomBadgeTimer
@@ -1181,6 +1182,8 @@ ApplicationWindow {
                                                             const key = threadRow.threadKey
                                                             const name = text
                                                             win.sidebarRenameKey = ""
+                                                            if (win.sidebarRenameEditor === rowEdit)
+                                                                win.sidebarRenameEditor = null
                                                             if (save)
                                                                 backend.renameThread(key, name)
                                                             rootFocus.forceActiveFocus()
@@ -1198,6 +1201,7 @@ ApplicationWindow {
                                                         selectedTextColor: theme.accentForeground
                                                         selectByMouse: true
                                                         Component.onCompleted: {
+                                                            win.sidebarRenameEditor = rowEdit
                                                             text = threadRow.title
                                                             selectAll()
                                                             forceActiveFocus()
@@ -2434,6 +2438,30 @@ ApplicationWindow {
                 font.weight: Font.Medium
                 font.features: ({ "tnum": 1 })
                 color: theme.textPrimary
+            }
+        }
+    
+        // A press anywhere outside an open name editor ends the edit (saving it),
+        // even on things that don't take keyboard focus. The press still goes
+        // through to whatever is underneath.
+        MouseArea {
+            anchors.fill: parent
+            z: 1000
+            enabled: titleEdit.editing || win.sidebarRenameEditor !== null
+            acceptedButtons: Qt.AllButtons
+            onPressed: function(mouse) {
+                mouse.accepted = false
+                const ed = win.sidebarRenameEditor !== null ? win.sidebarRenameEditor
+                                                            : (titleEdit.editing ? titleEdit : null)
+                if (!ed)
+                    return
+                const p = mapToItem(ed, mouse.x, mouse.y)
+                if (p.x >= 0 && p.y >= 0 && p.x < ed.width && p.y < ed.height)
+                    return
+                if (ed === titleEdit)
+                    titleEdit.commit()
+                else
+                    ed.finish(true)
             }
         }
     }

@@ -12,7 +12,7 @@ makedepends=('gcc' 'make' 'pkgconf')
 provides=('blue-messages')
 conflicts=('blue')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/maxberggren/blue/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('d052f68c96e286b672d01f34ccf69be77b4dcb8632af550cf442301057947714')
 install=blue-messages.install
 
 build() {

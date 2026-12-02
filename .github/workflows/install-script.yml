@@ -58,11 +58,14 @@ jobs:
             blue --help | grep doctor
           fi
 
-      - name: Running it again updates cleanly
+      - name: Running it again updates cleanly and keeps data
         run: |
+          DATA="$HOME/.var/app/io.github.maxberggren.Blue/data/blue"
+          [ "${{ matrix.expect }}" = flatpak ] && mkdir -p "$DATA" && echo keep > "$DATA/marker"
           cat install.sh | sh
           if [ "${{ matrix.expect }}" = flatpak ]; then
             flatpak list --user --app | grep io.github.maxberggren.Blue
+            grep -q keep "$DATA/marker"
           else
             pacman -Q blue
           fi

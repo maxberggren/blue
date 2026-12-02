@@ -301,6 +301,12 @@ ApplicationWindow {
         }
     }
 
+    // Right-click Cut/Copy/Paste menu for the composer and message bubbles.
+    TextContextMenu {
+        id: textMenu
+        parent: rootFocus
+    }
+
     // Sidebar thread right-click context menu (styled to match Omarchy theme)
     Popup {
         id: threadMenu
@@ -1480,6 +1486,7 @@ ApplicationWindow {
 
                                                 // Lazy hover timestamp + copy action (left of outgoing bubble)
                                                 Loader {
+                                                    Layout.alignment: Qt.AlignBottom
                                                     visible: outgoing
                                                     active: outgoing && bubbleHover.hovered
                                                     sourceComponent: Row {
@@ -1533,10 +1540,20 @@ ApplicationWindow {
                                                         font.family: theme.fontFamily
                                                         font.pixelSize: 14
                                                     }
+
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        acceptedButtons: Qt.RightButton
+                                                        onPressed: function(mouse) {
+                                                            const p = mapToItem(msgText, mouse.x, mouse.y)
+                                                            textMenu.openFor(msgText, p.x, p.y)
+                                                        }
+                                                    }
                                                 }
 
                                                 // Lazy hover copy action + timestamp (right of incoming bubble)
                                                 Loader {
+                                                    Layout.alignment: Qt.AlignBottom
                                                     visible: !outgoing
                                                     active: !outgoing && bubbleHover.hovered
                                                     sourceComponent: Row {
@@ -1669,8 +1686,13 @@ ApplicationWindow {
                                     MouseArea {
                                         anchors.fill: parent
                                         z: 10
-                                        acceptedButtons: Qt.NoButton
+                                        // Left clicks fall through to the TextEdit; right click opens the menu.
+                                        acceptedButtons: Qt.RightButton
                                         cursorShape: Qt.IBeamCursor
+                                        onPressed: function(mouse) {
+                                            const p = mapToItem(composer, mouse.x, mouse.y)
+                                            textMenu.openFor(composer, p.x, p.y)
+                                        }
                                     }
 
                                     ScrollView {

@@ -1118,14 +1118,22 @@ ApplicationWindow {
                                         scale: 0.7 + 0.3 * sidebar.collapsedOpacity
                                         visible: unreadCount > 0 && opacity > 0.01
 
-                                        Label {
+                                        TextMetrics {
+                                            id: railUnreadMetrics
+                                            font: railUnreadLbl.font
+                                            text: railUnreadLbl.text
+                                        }
+
+                                        Text {
                                             id: railUnreadLbl
                                             anchors.centerIn: parent
-                                            anchors.verticalCenterOffset: 1
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
+                                            anchors.horizontalCenterOffset: (railUnreadMetrics.boundingRect.x + railUnreadMetrics.boundingRect.width / 2)
+                                                                          - (railUnreadMetrics.tightBoundingRect.x + railUnreadMetrics.tightBoundingRect.width / 2)
+                                            anchors.verticalCenterOffset: (railUnreadMetrics.boundingRect.y + railUnreadMetrics.boundingRect.height / 2)
+                                                                        - (railUnreadMetrics.tightBoundingRect.y + railUnreadMetrics.tightBoundingRect.height / 2)
                                             text: unreadCount > 9 ? "9+" : unreadCount.toLocaleString(Qt.locale(), 'f', 0)
                                             color: theme.accentForeground
+                                            font.family: theme.fontFamily
                                             font.pixelSize: 9
                                             font.weight: Font.Bold
                                         }
@@ -1267,14 +1275,22 @@ ApplicationWindow {
                                                 radius: 9
                                                 color: theme.accent
 
-                                                Label {
+                                                TextMetrics {
+                                                    id: unreadMetrics
+                                                    font: unreadLbl.font
+                                                    text: unreadLbl.text
+                                                }
+
+                                                Text {
                                                     id: unreadLbl
                                                     anchors.centerIn: parent
-                                                    anchors.verticalCenterOffset: 1
-                                                    horizontalAlignment: Text.AlignHCenter
-                                                    verticalAlignment: Text.AlignVCenter
+                                                    anchors.horizontalCenterOffset: (unreadMetrics.boundingRect.x + unreadMetrics.boundingRect.width / 2)
+                                                                                  - (unreadMetrics.tightBoundingRect.x + unreadMetrics.tightBoundingRect.width / 2)
+                                                    anchors.verticalCenterOffset: (unreadMetrics.boundingRect.y + unreadMetrics.boundingRect.height / 2)
+                                                                                - (unreadMetrics.tightBoundingRect.y + unreadMetrics.tightBoundingRect.height / 2)
                                                     text: unreadCount.toLocaleString(Qt.locale(), 'f', 0)
                                                     color: theme.accentForeground
+                                                    font.family: theme.fontFamily
                                                     font.pixelSize: 10
                                                     font.weight: Font.Bold
                                                     font.features: ({ "tnum": 1 })

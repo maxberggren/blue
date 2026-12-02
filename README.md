@@ -34,6 +34,16 @@ yay -S blue-messages
 curl -fsSL https://raw.githubusercontent.com/maxberggren/blue/master/install.sh | sh -s -- --bluetooth-only
 ```
 
+On NixOS you can try it directly with `nix run github:maxberggren/blue`, or add the flake and enable the included NixOS module (which installs `blue-messages` and configures Bluetooth for iPhone MAP/PBAP/ANCS declaratively):
+
+```nix
+# flake.nix
+inputs.blue.url = "github:maxberggren/blue";
+
+# configuration.nix (with inputs.blue.nixosModules.default imported)
+services.blue-messages.enable = true;
+```
+
 Then pair your iPhone:
 
 1. Open Blue from your app launcher, press `S`, click **Scan** and pick your iPhone.

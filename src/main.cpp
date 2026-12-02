@@ -680,7 +680,7 @@ int cmdWatch(int argc, char **argv) {
         if (msg.fromBackfill)
             return;
         QString sender = msg.senderName;
-        if (const auto c = store.findUniqueContactForAddress(blue::normalizeAddress(msg.senderAddress)))
+        if (const auto c = store.findContactForAddress(blue::normalizeAddress(msg.senderAddress)))
             sender = c->displayName;
         if (sender.isEmpty())
             sender = msg.senderAddress;
@@ -884,7 +884,7 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.1.8");
+    app.setApplicationVersion("0.1.9");
     app.setDesktopFileName("blue");
     app.setWindowIcon(QIcon::fromTheme("blue"));
 

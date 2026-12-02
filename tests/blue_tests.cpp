@@ -94,6 +94,9 @@ private slots:
     void addressNormalizationAndInjectionGuard() {
         QCOMPARE(blue::normalizeAddress("+46 (70) 555-0142"), QString("+46705550142"));
         QCOMPARE(blue::normalizeAddress("0046 70 555 0142"), QString("+46705550142"));
+        // Bracketed trunk zero after a country code is not dialled.
+        QCOMPARE(blue::normalizeAddress("+46 (0) 73-582 63 91"), QString("+46735826391"));
+        QCOMPARE(blue::normalizeAddress("+46 (0)70 555 0142"), QString("+46705550142"));
         QCOMPARE(blue::normalizeAddress("  Alice@iCloud.COM "), QString("alice@icloud.com"));
         QVERIFY(blue::isEmailAddress("alice@icloud.com"));
         QVERIFY(blue::isValidRecipient("+1 415 555 0199"));
@@ -248,6 +251,48 @@ private slots:
         QCOMPARE(store.listThreads().size(), 1);
         QCOMPARE(store.listMessages(k1).size(), 2);
         QCOMPARE(store.resolveDirectThreadKey("+46705550142"), k1);
+    }
+
+    void storeResolvesNumbersSharedBySeveralContacts() {
+        QTemporaryDir dir;
+        blue::Store store;
+        QVERIFY(store.open(dir.filePath("test.db")));
+
+        QVector<blue::ContactRecord> contacts;
+        contacts.append({"Mamma", {}, {{"073-582 63 91", "0735826391", "phone", "mobile"}}});
+        contacts.append({"ICE", {}, {{"+46 73-582 63 91", "+46735826391", "phone", "mobile"},
+                                     {"+46708978985", "+46708978985", "phone", "mobile"}}});
+        contacts.append({"Caroline", {}, {{"+46735826391", "+46735826391", "phone", "mobile"},
+                                          {"caroline@example.com", "caroline@example.com", "email", "home"}}});
+        contacts.append({"Djuret", {}, {{"+46 (0) 73-582 63 91", "+46735826391", "phone", "mobile"}}});
+        QVERIFY(store.replaceContacts(contacts));
+
+        // Ambiguous: a name is still shown (exact match, most complete card) instead of the number.
+        QCOMPARE(store.contactCandidatesForAddress("+46735826391").size(), 4);
+        QString title;
+        store.resolveDirectThreadKey("+46735826391", &title);
+        QVERIFY(title == "ICE" || title == "Caroline");
+
+        // The iPhone's own label, learned from a tapback text, wins over the heuristic.
+        QVERIFY(store.learnContactNameFromReaction("+46735826391", QString::fromUtf8("Djuret liked \u201cSee you\u201d")));
+        store.resolveDirectThreadKey("+46735826391", &title);
+        QCOMPARE(title, QString("Djuret"));
+        // Names that are not one of the candidates are ignored.
+        QVERIFY(!store.learnContactNameFromReaction("+46735826391", QString::fromUtf8("Someone liked \u201cx\u201d")));
+
+        // An explicit user choice wins over everything.
+        QVERIFY(store.setPreferredContactName("0735826391", "Mamma"));
+        store.resolveDirectThreadKey("+46735826391", &title);
+        QCOMPARE(title, QString("Mamma"));
+
+        // Existing threads are retitled when reconciled.
+        bool inserted = false;
+        QVERIFY(store.recordIncomingMessage("addr:+46735826391", "+46735826391", false, {"+46735826391"},
+                                            "+46735826391", "", "Hej", 1000, false, "x1", &inserted));
+        store.reconcileDirectThreads();
+        const auto threads = store.listThreads();
+        QCOMPARE(threads.size(), 1);
+        QCOMPARE(threads.first().title, QString("Mamma"));
     }
 
     void backendSendAndGroupConfirmationFlow() {

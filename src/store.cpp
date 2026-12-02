@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <sqlite3.h>
 
 namespace blue {
@@ -236,6 +237,7 @@ bool Store::replaceContacts(const QVector<ContactRecord> &contacts) {
 
     // Reconcile and merge any pre-sync addr: or stale contact: direct threads
     // into each contact's deterministic canonical thread key.
+    learnContactNamesFromStoredReactions();
     mergeDuplicateDirectThreads();
     return true;
 }
@@ -288,7 +290,7 @@ void Store::mergeDuplicateDirectThreads() {
         QString canonical = t.threadKey;
         QString title = t.title;
         if (!seedAddr.isEmpty()) {
-            if (const auto c = findUniqueContactForAddress(seedAddr)) {
+            if (const auto c = findContactForAddress(seedAddr)) {
                 canonical = canonicalKeyForContact(*c);
                 title = c->displayName;
             } else {
@@ -433,64 +435,161 @@ QVector<StoredContact> Store::listContacts(const QString &query) const {
     return out;
 }
 
-std::optional<StoredContact> Store::findUniqueContactForAddress(const QString &address) const {
+namespace {
+QString contactPrefKey(const QString &norm) {
+    if (isEmailAddress(norm))
+        return norm;
+    const QString digits = lastDigitsKey(norm);
+    return digits.size() >= 7 ? digits : norm;
+}
+} // namespace
+
+QVector<StoredContact> Store::contactCandidatesForAddress(const QString &address) const {
+    QVector<StoredContact> out;
     if (!m_db)
-        return std::nullopt;
+        return out;
     const QString norm = normalizeAddress(address);
     if (norm.isEmpty())
-        return std::nullopt;
+        return out;
 
-    auto findBySql = [&](const char *sql, const QString &param) -> std::optional<StoredContact> {
-        sqlite3_stmt *stmt = nullptr;
-        if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK)
-            return std::nullopt;
-        bindText(stmt, 1, param);
-        QVector<StoredContact> matches;
-        while (sqlite3_step(stmt) == SQLITE_ROW) {
-            StoredContact c;
-            c.id = sqlite3_column_int64(stmt, 0);
-            c.displayName = colText(stmt, 1);
-            c.organization = colText(stmt, 2);
-            matches.append(c);
-        }
-        sqlite3_finalize(stmt);
-        if (matches.size() != 1)
-            return std::nullopt;
+    const bool email = isEmailAddress(norm);
+    const QString digits = email ? QString() : lastDigitsKey(norm);
+    const char *sql = (!email && digits.size() >= 7)
+        ? "SELECT DISTINCT c.id, c.display_name, c.organization FROM contacts c "
+          "JOIN contact_endpoints e ON e.contact_id = c.id "
+          "WHERE e.normalized = ?1 OR (e.kind = 'phone' AND e.last_digits = ?2) ORDER BY c.id"
+        : "SELECT DISTINCT c.id, c.display_name, c.organization FROM contacts c "
+          "JOIN contact_endpoints e ON e.contact_id = c.id WHERE e.normalized = ?1 ORDER BY c.id";
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr) != SQLITE_OK)
+        return out;
+    bindText(stmt, 1, norm);
+    if (!email && digits.size() >= 7)
+        bindText(stmt, 2, digits);
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        StoredContact c;
+        c.id = sqlite3_column_int64(stmt, 0);
+        c.displayName = colText(stmt, 1);
+        c.organization = colText(stmt, 2);
+        out.append(c);
+    }
+    sqlite3_finalize(stmt);
 
-        // Populate endpoints.
-        sqlite3_stmt *ep = nullptr;
-        if (sqlite3_prepare_v2(m_db,
-                               "SELECT raw_address, normalized, kind, label FROM contact_endpoints WHERE contact_id = ?1",
-                               -1, &ep, nullptr) == SQLITE_OK) {
-            sqlite3_bind_int64(ep, 1, matches[0].id);
+    sqlite3_stmt *ep = nullptr;
+    if (sqlite3_prepare_v2(m_db, "SELECT raw_address, normalized, kind, label FROM contact_endpoints WHERE contact_id = ?1",
+                           -1, &ep, nullptr) == SQLITE_OK) {
+        for (StoredContact &c : out) {
+            sqlite3_reset(ep);
+            sqlite3_bind_int64(ep, 1, c.id);
             while (sqlite3_step(ep) == SQLITE_ROW) {
                 ContactEndpoint e;
                 e.rawAddress = colText(ep, 0);
                 e.normalized = colText(ep, 1);
                 e.kind = colText(ep, 2);
                 e.label = colText(ep, 3);
-                matches[0].endpoints.append(e);
+                c.endpoints.append(e);
             }
-            sqlite3_finalize(ep);
         }
-        return matches[0];
+        sqlite3_finalize(ep);
+    }
+    return out;
+}
+
+std::optional<StoredContact> Store::findContactForAddress(const QString &address) const {
+    const QString norm = normalizeAddress(address);
+    const QVector<StoredContact> candidates = contactCandidatesForAddress(norm);
+    if (candidates.isEmpty())
+        return std::nullopt;
+    if (candidates.size() == 1)
+        return candidates.first();
+
+    // 1) The user's explicit choice, 2) the name the iPhone was seen using.
+    const QString prefKey = contactPrefKey(norm);
+    for (const QString &metaKey : {QStringLiteral("contact_pref:") + prefKey,
+                                   QStringLiteral("contact_pref_learned:") + prefKey}) {
+        const QString wanted = meta(metaKey);
+        if (wanted.isEmpty())
+            continue;
+        for (const StoredContact &c : candidates)
+            if (c.displayName == wanted)
+                return c;
+    }
+
+    // 3) Prefer contacts holding the exact address, then the most complete card
+    //    (a real person's card usually has more numbers/emails than an "ICE" alias).
+    auto exactMatch = [&](const StoredContact &c) {
+        for (const ContactEndpoint &e : c.endpoints)
+            if (e.normalized == norm)
+                return true;
+        return false;
     };
-
-    if (auto exact = findBySql("SELECT DISTINCT c.id, c.display_name, c.organization FROM contacts c "
-                               "JOIN contact_endpoints e ON e.contact_id = c.id WHERE e.normalized = ?1",
-                               norm)) {
-        return exact;
-    }
-
-    if (!isEmailAddress(norm)) {
-        const QString digits = lastDigitsKey(norm);
-        if (digits.size() >= 7) {
-            return findBySql("SELECT DISTINCT c.id, c.display_name, c.organization FROM contacts c "
-                             "JOIN contact_endpoints e ON e.contact_id = c.id WHERE e.kind = 'phone' AND e.last_digits = ?1",
-                             digits);
+    const StoredContact *best = nullptr;
+    for (const StoredContact &c : candidates) {
+        if (!best) {
+            best = &c;
+            continue;
         }
+        const bool ce = exactMatch(c), be = exactMatch(*best);
+        if (ce != be) {
+            if (ce)
+                best = &c;
+            continue;
+        }
+        if (c.endpoints.size() > best->endpoints.size())
+            best = &c;
     }
-    return std::nullopt;
+    return *best;
+}
+
+bool Store::setPreferredContactName(const QString &address, const QString &name) {
+    const QString norm = normalizeAddress(address);
+    if (norm.isEmpty())
+        return false;
+    return setMeta(QStringLiteral("contact_pref:") + contactPrefKey(norm), name.trimmed());
+}
+
+bool Store::learnContactNameFromReaction(const QString &senderAddress, const QString &body) {
+    // iOS renders tapbacks for SMS/RCS as "<Name> liked “…”" using its own
+    // contact label for the sender.
+    static const QRegularExpression re(
+        QStringLiteral("^(.+?) (?:liked|loved|laughed at|emphasized|disliked|questioned|reacted .{1,16} to) [“\"]"));
+    const QRegularExpressionMatch m = re.match(body);
+    if (!m.hasMatch())
+        return false;
+    const QString name = m.captured(1).trimmed();
+    const QString norm = normalizeAddress(senderAddress);
+    const QVector<StoredContact> candidates = contactCandidatesForAddress(norm);
+    if (candidates.size() < 2)
+        return false;
+    bool known = false;
+    for (const StoredContact &c : candidates)
+        known = known || c.displayName == name;
+    if (!known)
+        return false;
+    const QString key = QStringLiteral("contact_pref_learned:") + contactPrefKey(norm);
+    if (meta(key) == name)
+        return false;
+    return setMeta(key, name);
+}
+
+int Store::learnContactNamesFromStoredReactions() {
+    if (!m_db)
+        return 0;
+    QVector<QPair<QString, QString>> rows;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(m_db,
+                           "SELECT sender_address, body FROM messages WHERE direction = 'in' AND sender_address != '' "
+                           "AND (body LIKE '% “%' OR body LIKE '% \"%') ORDER BY timestamp_ms",
+                           -1, &stmt, nullptr) != SQLITE_OK)
+        return 0;
+    while (sqlite3_step(stmt) == SQLITE_ROW)
+        rows.append({colText(stmt, 0), colText(stmt, 1)});
+    sqlite3_finalize(stmt);
+    int learned = 0;
+    for (const auto &r : rows)
+        if (learnContactNameFromReaction(r.first, r.second))
+            ++learned;
+    return learned;
 }
 
 QString Store::resolveSingleAddressForName(const QString &name) const {
@@ -529,7 +628,7 @@ int Store::contactCount() const {
 
 QString Store::resolveDirectThreadKey(const QString &address, QString *displayTitleOut) const {
     const QString norm = normalizeAddress(address);
-    if (const auto contact = findUniqueContactForAddress(norm)) {
+    if (const auto contact = findContactForAddress(norm)) {
         if (displayTitleOut)
             *displayTitleOut = contact->displayName;
         return canonicalKeyForContact(*contact);
@@ -603,7 +702,7 @@ bool Store::ensureGroupThread(const QString &title, const QStringList &recipient
         key = QStringLiteral("group:roster:") + sorted.join('|');
         QStringList labels;
         for (const QString &a : norm) {
-            if (const auto c = findUniqueContactForAddress(a))
+            if (const auto c = findContactForAddress(a))
                 labels.append(c->displayName);
             else
                 labels.append(a);

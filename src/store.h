@@ -68,7 +68,21 @@ public:
 
     bool replaceContacts(const QVector<ContactRecord> &contacts);
     QVector<StoredContact> listContacts(const QString &query = {}) const;
-    std::optional<StoredContact> findUniqueContactForAddress(const QString &address) const;
+    // Best synced contact for an address. Several contacts can share a number
+    // (e.g. "Mamma" and "Caroline"); then the user's choice wins, then the name
+    // the iPhone itself used (learned from reaction texts), then the most
+    // complete card.
+    std::optional<StoredContact> findContactForAddress(const QString &address) const;
+    // All synced contacts sharing this address (exact or same trailing digits).
+    QVector<StoredContact> contactCandidatesForAddress(const QString &address) const;
+    // Pin the contact name shown for an address (empty clears the choice).
+    bool setPreferredContactName(const QString &address, const QString &name);
+    // Learns from texts like "Djuret ❤ liked “…”" which of several contacts
+    // sharing a number the iPhone shows. Returns true if anything changed.
+    bool learnContactNameFromReaction(const QString &senderAddress, const QString &body);
+    int learnContactNamesFromStoredReactions();
+    // Re-keys/retitles direct threads after contact or name-choice changes.
+    void reconcileDirectThreads() { mergeDuplicateDirectThreads(); }
     QString resolveSingleAddressForName(const QString &name) const;
     int contactCount() const;
 

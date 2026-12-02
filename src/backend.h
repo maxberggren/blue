@@ -151,6 +151,10 @@ public:
     Q_INVOKABLE void markThreadRead(const QString &threadKey);
     Q_INVOKABLE void togglePinActive();
     Q_INVOKABLE void togglePinThread(const QString &threadKey);
+    // Names of every synced contact sharing a direct thread's number (empty
+    // unless there is more than one to choose between).
+    Q_INVOKABLE QStringList contactNameChoices(const QString &threadKey) const;
+    Q_INVOKABLE void chooseContactName(const QString &threadKey, const QString &name);
     Q_INVOKABLE void deleteActiveThread();
     Q_INVOKABLE void deleteThread(const QString &threadKey);
 

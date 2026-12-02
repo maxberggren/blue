@@ -30,6 +30,11 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     QString dbErr;
     if (!m_store.open(resolvedDb, &dbErr))
         setNotice(tr("Could not open local database: %1").arg(dbErr), 0);
+    else {
+        // Apply the current contact-name rules to existing conversations.
+        m_store.learnContactNamesFromStoredReactions();
+        m_store.reconcileDirectThreads();
+    }
 
     m_notificationsEnabled = m_store.meta(QStringLiteral("notifications_enabled"), QStringLiteral("1")) != "0";
     m_sidebarCollapsed = m_store.meta(QStringLiteral("sidebar_collapsed"), QStringLiteral("0")) == "1";
@@ -464,6 +469,30 @@ void Backend::togglePinThread(const QString &threadKey) {
     reloadThreads();
 }
 
+QStringList Backend::contactNameChoices(const QString &threadKey) const {
+    const auto t = m_store.getThread(threadKey);
+    if (!t || t->isGroup || t->replyAddresses.isEmpty())
+        return {};
+    QStringList names;
+    for (const StoredContact &c : m_store.contactCandidatesForAddress(t->replyAddresses.first()))
+        if (!c.displayName.isEmpty() && !names.contains(c.displayName))
+            names.append(c.displayName);
+    return names.size() > 1 ? names : QStringList{};
+}
+
+void Backend::chooseContactName(const QString &threadKey, const QString &name) {
+    const auto t = m_store.getThread(threadKey);
+    if (!t || t->isGroup || t->replyAddresses.isEmpty())
+        return;
+    const QString addr = t->replyAddresses.first();
+    const bool wasActive = threadKey == m_activeThreadKey;
+    m_store.setPreferredContactName(addr, name);
+    m_store.reconcileDirectThreads();
+    reloadThreads();
+    if (wasActive)
+        selectThread(m_store.resolveDirectThreadKey(addr));
+}
+
 void Backend::deleteActiveThread() {
     deleteThread(m_activeThreadKey);
 }
@@ -816,8 +845,17 @@ void Backend::onAncsNotification(const AncsNotification &notif) {
 void Backend::onIncomingMessage(const IncomingMessage &msg) {
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     QString senderAddr = normalizeAddress(msg.senderAddress);
+    // A tapback text reveals which of several same-number contacts the iPhone shows.
+    if (m_store.learnContactNameFromReaction(senderAddr, msg.body)) {
+        const bool wasActive = !m_activeThreadKey.isEmpty() &&
+                               m_activeThreadKey == m_store.resolveDirectThreadKey(senderAddr);
+        m_store.reconcileDirectThreads();
+        reloadThreads();
+        if (wasActive)
+            selectThread(m_store.resolveDirectThreadKey(senderAddr));
+    }
     QString senderName = msg.senderName;
-    if (const auto contact = m_store.findUniqueContactForAddress(senderAddr))
+    if (const auto contact = m_store.findContactForAddress(senderAddr))
         senderName = contact->displayName;
 
     QString threadKey;

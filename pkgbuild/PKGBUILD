@@ -1,5 +1,5 @@
 pkgname=blue
-pkgver=0.1.8
+pkgver=0.1.9
 pkgrel=1
 pkgdesc='Use your iPhone messages (iMessage, SMS, RCS) over Bluetooth on Omarchy'
 arch=('x86_64' 'aarch64')

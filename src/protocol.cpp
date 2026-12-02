@@ -130,9 +130,15 @@ QString normalizeAddress(const QString &raw) {
     if (isEmailAddress(trimmed))
         return trimmed.toLower();
 
+    // "+46 (0) 73-…" style: the bracketed trunk zero is not dialled after a
+    // country code, so drop it before stripping punctuation.
+    QString cleaned = trimmed;
+    if (cleaned.startsWith('+') || cleaned.startsWith(QStringLiteral("00")))
+        cleaned.remove(QRegularExpression(QStringLiteral("\\(\\s*0\\s*\\)")));
+
     QString out;
-    out.reserve(trimmed.size());
-    for (const QChar c : trimmed) {
+    out.reserve(cleaned.size());
+    for (const QChar c : cleaned) {
         if (c.isDigit())
             out.append(c);
         else if (c == '+' && out.isEmpty())

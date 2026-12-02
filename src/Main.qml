@@ -312,11 +312,16 @@ ApplicationWindow {
         id: threadMenu
         parent: rootFocus
         property string targetKey: ""
+        property string targetTitle: ""
+        property var nameChoices: []
         property bool targetPinned: false
         property int targetUnread: 0
 
         padding: 4
-        width: 196
+        width: 220
+        // Keep the menu inside the window however many rows it has.
+        margins: 8
+        onOpened: y = Math.max(8, Math.min(y, parent.height - height - 8))
         modal: false
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -619,6 +624,89 @@ ApplicationWindow {
                         const k = threadMenu.targetKey
                         threadMenu.close()
                         win.confirmDeleteKey = k
+                    }
+                }
+            }
+
+            // "Show as": several synced contacts share this number; pick the name.
+            Rectangle {
+                visible: threadMenu.nameChoices.length > 0
+                Layout.fillWidth: true
+                Layout.topMargin: 2
+                Layout.bottomMargin: 2
+                implicitHeight: 1
+                color: theme.borderSubtle
+            }
+
+            Label {
+                visible: threadMenu.nameChoices.length > 0
+                Layout.fillWidth: true
+                leftPadding: 10
+                topPadding: 4
+                bottomPadding: 2
+                text: qsTr("Show as")
+                font.pixelSize: 11
+                font.weight: Font.Medium
+                color: theme.textMuted
+            }
+
+            Repeater {
+                model: threadMenu.nameChoices
+
+                Rectangle {
+                    id: nameRow
+                    required property string modelData
+                    readonly property bool current: modelData === threadMenu.targetTitle
+                    Layout.fillWidth: true
+                    implicitHeight: 32
+                    radius: theme.smallRadius
+                    color: nameArea.containsMouse ? theme.surfaceHover : "transparent"
+                    Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 9
+
+                        Rectangle {
+                            Layout.preferredWidth: 14
+                            Layout.preferredHeight: 14
+                            radius: 7
+                            color: "transparent"
+                            border.width: 1.5
+                            border.color: nameRow.current ? theme.accent : theme.border
+
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 6
+                                height: 6
+                                radius: 3
+                                visible: nameRow.current
+                                color: theme.accent
+                            }
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: nameRow.modelData
+                            elide: Text.ElideRight
+                            font.pixelSize: 12
+                            color: theme.textPrimary
+                        }
+                    }
+
+                    MouseArea {
+                        id: nameArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            const k = threadMenu.targetKey
+                            const n = nameRow.modelData
+                            threadMenu.close()
+                            backend.chooseContactName(k, n)
+                        }
                     }
                 }
             }
@@ -1016,6 +1104,8 @@ ApplicationWindow {
                                         onClicked: function(mouse) {
                                             if (mouse.button === Qt.RightButton) {
                                                 threadMenu.targetKey = threadKey
+                                                threadMenu.targetTitle = title
+                                                threadMenu.nameChoices = isGroup ? [] : backend.contactNameChoices(threadKey)
                                                 threadMenu.targetPinned = pinned
                                                 threadMenu.targetUnread = unreadCount
                                                 const pt = rowMouse.mapToItem(rootFocus, mouse.x, mouse.y)

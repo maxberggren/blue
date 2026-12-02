@@ -1121,6 +1121,9 @@ ApplicationWindow {
                                         Label {
                                             id: railUnreadLbl
                                             anchors.centerIn: parent
+                                            anchors.verticalCenterOffset: 1
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
                                             text: unreadCount > 9 ? "9+" : unreadCount.toLocaleString(Qt.locale(), 'f', 0)
                                             color: theme.accentForeground
                                             font.pixelSize: 9
@@ -1267,6 +1270,9 @@ ApplicationWindow {
                                                 Label {
                                                     id: unreadLbl
                                                     anchors.centerIn: parent
+                                                    anchors.verticalCenterOffset: 1
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
                                                     text: unreadCount.toLocaleString(Qt.locale(), 'f', 0)
                                                     color: theme.accentForeground
                                                     font.pixelSize: 10

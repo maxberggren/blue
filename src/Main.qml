@@ -1981,8 +1981,8 @@ ApplicationWindow {
                                                     id: bubbleRect
                                                     readonly property bool bigEmoji: emojiOnly
                                                     readonly property real maxBubbleW: Math.max(110, Math.min(Math.min(bubbleBlock.settledPaneWidth * 0.70, 520), bubbleBlock.settledPaneWidth - 36 - (outgoing ? 92 : 0)))
-                                                    implicitWidth: Math.min(maxBubbleW, msgText.implicitWidth + (bigEmoji ? 6 : 24))
-                                                    implicitHeight: msgText.implicitHeight + (bigEmoji ? 4 : 16)
+                                                    implicitWidth: Math.min(maxBubbleW, msgText.implicitWidth + (bigEmoji ? 12 : 24))
+                                                    implicitHeight: msgText.implicitHeight + (bigEmoji ? 14 : 16)
                                                     radius: bigEmoji ? 0 : theme.radius
                                                     color: bigEmoji ? "transparent" : (outgoing ? theme.accent : theme.surface)
                                                     border.color: (bigEmoji || outgoing) ? "transparent" : theme.borderSubtle
@@ -1991,10 +1991,10 @@ ApplicationWindow {
                                                     TextEdit {
                                                         id: msgText
                                                         anchors.fill: parent
-                                                        anchors.leftMargin: bubbleRect.bigEmoji ? 3 : 12
-                                                        anchors.rightMargin: bubbleRect.bigEmoji ? 3 : 12
-                                                        anchors.topMargin: bubbleRect.bigEmoji ? 2 : 8
-                                                        anchors.bottomMargin: bubbleRect.bigEmoji ? 2 : 8
+                                                        anchors.leftMargin: bubbleRect.bigEmoji ? 6 : 12
+                                                        anchors.rightMargin: bubbleRect.bigEmoji ? 6 : 12
+                                                        anchors.topMargin: bubbleRect.bigEmoji ? 8 : 8
+                                                        anchors.bottomMargin: bubbleRect.bigEmoji ? 6 : 8
                                                         readOnly: true
                                                         selectByMouse: true
                                                         wrapMode: TextEdit.Wrap

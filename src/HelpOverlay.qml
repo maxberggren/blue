@@ -69,9 +69,9 @@ Item {
                             { key: "I", desc: qsTr("Focus message input") },
                             { key: "Ctrl+N / N", desc: qsTr("New conversation") },
                             { key: "Ctrl+Shift+P", desc: qsTr("Pin or unpin conversation") },
-                            { key: "Ctrl+Click / Shift+Click", desc: qsTr("Select messages") },
-                            { key: "Ctrl+A", desc: qsTr("Select all messages") },
-                            { key: "Ctrl+C", desc: qsTr("Copy selected messages") }
+                            { key: "Drag", desc: qsTr("Select text, across messages too") },
+                            { key: "Ctrl+A", desc: qsTr("Select the whole conversation") },
+                            { key: "Ctrl+C", desc: qsTr("Copy (with names and times)") }
                         ]
                     },
                     {

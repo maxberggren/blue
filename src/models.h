@@ -85,7 +85,6 @@ public:
         GroupedWithPrevRole,
         GroupedWithNextRole,
         ShowTimestampRole,
-        SelectedRole,
     };
 
     explicit MessageListModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
@@ -96,21 +95,11 @@ public:
 
     void setMessages(QVector<StoredMessage> messages, bool isGroup);
 
-    // Multi-select for copying (cleared when another conversation is shown).
-    void toggleSelected(qint64 id);
-    void selectRange(qint64 anchorId, qint64 id);
-    void selectAll();
-    void clearSelection();
-    int selectedCount() const { return int(m_selected.size()); }
-    QVector<StoredMessage> selectedMessages() const; // chronological
+    // The message shown at a row (row 0 is the newest).
+    StoredMessage messageAtRow(int row) const;
     bool isGroup() const { return m_isGroup; }
 
-signals:
-    void selectionChanged();
-
 private:
-    int storageIndexOf(qint64 id) const;
-    void emitSelectedChanged(int storageIndex);
 
     struct RowMeta {
         QDate date;
@@ -123,7 +112,6 @@ private:
     QVector<StoredMessage> m_messages;
     QVector<RowMeta> m_meta;
     bool m_isGroup = false;
-    QSet<qint64> m_selected;
 };
 
 class DeviceListModel : public QAbstractListModel {

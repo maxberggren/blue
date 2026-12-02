@@ -120,9 +120,9 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+="; context: Qt.ApplicationShortcut; onActivated: { backend.zoomIn(); win.showZoomBadge() } }
     Shortcut { sequence: "Ctrl+-"; context: Qt.ApplicationShortcut; onActivated: { backend.zoomOut(); win.showZoomBadge() } }
     Shortcut { sequence: "Ctrl+0"; context: Qt.ApplicationShortcut; onActivated: { backend.resetZoom(); win.showZoomBadge() } }
-    // Selected messages: Ctrl+C copies them as a transcript (unless some text
-    // is selected, which copies as usual); Ctrl+A selects the whole conversation.
-    property real selectionAnchor: -1
+    // Text in the conversation is selected by dragging, across messages too.
+    // Ctrl+C copies it (as a transcript with names and times when it spans
+    // several messages); Ctrl+A selects the whole conversation's text.
 
     // Text selected across several bubbles by dragging: rows a and b with a
     // character position in each (row 0 is the newest message, at the bottom).
@@ -145,24 +145,37 @@ ApplicationWindow {
             return [Math.min(t.aPos, t.bPos), Math.max(t.aPos, t.bPos)]
         const topPos = top === t.a ? t.aPos : t.bPos
         const bottomPos = bottom === t.a ? t.aPos : t.bPos
-        if (i === top) return [topPos, len]
-        if (i === bottom) return [0, bottomPos]
+        if (i === top) return [Math.min(topPos, len), len]
+        if (i === bottom) return [0, Math.min(bottomPos, len)]
         return [0, len]
     }
-    // Copy the cross-message selection, oldest first, one message per line.
-    // Fully selected messages copy their original text (full link addresses).
+    function selectAllText() {
+        const n = messageList.count
+        if (n === 0)
+            return
+        rootFocus.forceActiveFocus()
+        // Past the end of the newest message (clamped per bubble).
+        textSel = { a: n - 1, aPos: 0, b: 0, bPos: 1e9 }
+    }
+    // Copy the selection, oldest first. Fully selected messages copy their
+    // original text (full link addresses).
     function copyTextSelection() {
         const t = textSel
         if (!t)
             return
-        const parts = []
+        const rows = [], parts = []
         for (let i = Math.max(t.a, t.b); i >= Math.min(t.a, t.b); --i) {
             const item = messageList.itemAtIndex(i)
             const part = item ? item.selectedPart() : backend.messageBodyAt(i)
-            if (part.length > 0)
-                parts.push(part)
+            if (part.trim().length > 0) {
+                rows.push(i)
+                parts.push(part.trim())
+            }
         }
-        backend.copyText(parts.join("\n"))
+        if (parts.length === 1)
+            backend.copyText(parts[0])          // within one message: just the text
+        else if (parts.length > 1)
+            backend.copyMessageParts(rows, parts) // names, times, one block per message
     }
     Shortcut {
         sequences: [StandardKey.Copy]
@@ -175,17 +188,10 @@ ApplicationWindow {
         function onActiveThreadChanged() { win.clearTextSelection() }
     }
     Shortcut {
-        sequences: [StandardKey.Copy]
-        context: Qt.ApplicationShortcut
-        enabled: backend.selectedMessageCount > 0 &&
-                 !(win.activeFocusItem && win.activeFocusItem.selectedText && win.activeFocusItem.selectedText.length > 0)
-        onActivated: backend.copySelectedMessages()
-    }
-    Shortcut {
         sequences: [StandardKey.SelectAll]
         context: Qt.ApplicationShortcut
         enabled: !win.typingFocused && backend.activeThreadKey.length > 0
-        onActivated: backend.selectAllMessages()
+        onActivated: win.selectAllText()
     }
     Shortcut {
         sequence: "Escape"
@@ -199,7 +205,6 @@ ApplicationWindow {
             else if (win.newChatVisible) win.newChatVisible = false
             else if (win.setupVisible) win.setupVisible = false
             else if (win.textSel !== null) win.clearTextSelection()
-            else if (backend.selectedMessageCount > 0) backend.clearMessageSelection()
             else if (searchField.inputActiveFocus) { backend.searchQuery = ""; rootFocus.forceActiveFocus() }
             else if (composer.activeFocus) rootFocus.forceActiveFocus()
         }
@@ -392,6 +397,7 @@ ApplicationWindow {
         parent: rootFocus
         crossSelectionActive: win.textSel !== null
         onCopyCrossSelection: win.copyTextSelection()
+        onSelectWholeConversation: win.selectAllText()
     }
 
     // Sidebar thread right-click context menu (styled to match Omarchy theme)
@@ -1793,7 +1799,7 @@ ApplicationWindow {
                                 // Mouse drags select text and messages; the wheel, touchpad
                                 // and touch still scroll.
                                 acceptedButtons: Qt.NoButton
-                                // (see messageInput below for wheel scrolling and drag-selecting)
+                                // (see messageInput below for wheel scrolling and selecting text)
                                 function scrollBy(dy) {
                                     if (contentHeight + topMargin + bottomMargin <= height)
                                         return // everything fits: nothing to scroll
@@ -1841,43 +1847,8 @@ ApplicationWindow {
                                     required property bool groupedWithPrev
                                     required property bool groupedWithNext
                                     required property bool showTimestamp
-                                    required property bool selected
 
                                     readonly property bool outgoing: direction === "out"
-                                    readonly property bool selecting: backend.selectedMessageCount > 0
-
-                                    // Ctrl+click toggles a message, Shift+click selects a range;
-                                    // once something is selected a plain click toggles too.
-                                    function pick(mouse) {
-                                        if ((mouse.modifiers & Qt.ShiftModifier) && win.selectionAnchor >= 0) {
-                                            backend.selectMessageRange(win.selectionAnchor, messageId)
-                                        } else {
-                                            backend.toggleMessageSelected(messageId)
-                                            win.selectionAnchor = messageId
-                                        }
-                                    }
-                                    function wantsPick(mouse) {
-                                        return selecting || (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
-                                    }
-
-                                    // Row highlight for selected messages (also a click target while selecting).
-                                    Rectangle {
-                                        // Covers the message (not its date label), reaching the
-                                        // next row so neighbouring selections form one band.
-                                        x: 0
-                                        width: parent.width
-                                        y: showDateSeparator ? msgCol.y + bubbleBlock.y - 5 : 0
-                                        height: parent.height - y
-                                        color: selected ? theme.accentSubtle : "transparent"
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            // Hidden when not selecting (a disabled MouseArea would
-                                            // still show a hand over the whole row).
-                                            visible: parent.parent.selecting
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: function(mouse) { parent.parent.pick(mouse) }
-                                        }
-                                    }
                                     readonly property bool canRetry: outgoing && (status === "failed" || status === "uncertain")
                                     required property int index
                                     function textLength() { return msgText.length }
@@ -2049,7 +2020,7 @@ ApplicationWindow {
                                                         anchors.fill: parent
                                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                                                         hoverEnabled: msgText.hasLinks
-                                                        cursorShape: (selecting || hoverLink.length > 0) ? Qt.PointingHandCursor : Qt.IBeamCursor
+                                                        cursorShape: hoverLink.length > 0 ? Qt.PointingHandCursor : Qt.IBeamCursor
                                                         onPositionChanged: function(mouse) { hoverLink = linkUnder(mouse) }
                                                         onExited: hoverLink = ""
                                                         // Full address under the bubble while hovering a link.
@@ -2088,9 +2059,7 @@ ApplicationWindow {
                                                         onPressed: function(mouse) {
                                                             if (mouse.button === Qt.RightButton) {
                                                                 const p = mapToItem(msgText, mouse.x, mouse.y)
-                                                                textMenu.openFor(msgText, p.x, p.y, messageId, selected)
-                                                            } else if (wantsPick(mouse)) {
-                                                                pick(mouse)
+                                                                textMenu.openFor(msgText, p.x, p.y, true)
                                                             } else if (linkUnder(mouse).length > 0) {
                                                                 pressedLink = linkUnder(mouse) // opened on release
                                                             } else {
@@ -2190,7 +2159,7 @@ ApplicationWindow {
                             }
 
                             // Above the list, input-only: wheel/touchpad scrolling and drag-
-                            // selecting messages. Its handlers are passive for presses, so
+                            // selecting text across messages. Its handlers are passive for presses, so
                             // bubbles underneath still get clicks and text selection.
                             Item {
                                 id: messageInput
@@ -2277,49 +2246,6 @@ ApplicationWindow {
                                 }
                             }
 
-                            // Bar shown while messages are selected.
-                            Rectangle {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 12
-                                visible: backend.selectedMessageCount > 0
-                                z: 5
-                                implicitWidth: selRow.implicitWidth + 12
-                                implicitHeight: 36
-                                radius: theme.radius
-                                color: theme.elevated
-                                border.color: theme.border
-                                border.width: 1
-
-                                RowLayout {
-                                    id: selRow
-                                    anchors.centerIn: parent
-                                    spacing: 6
-
-                                    Label {
-                                        Layout.leftMargin: 8
-                                        text: qsTr("%n selected", "", backend.selectedMessageCount)
-                                        font.pixelSize: 12
-                                        font.weight: Font.DemiBold
-                                        color: theme.textPrimary
-                                    }
-                                    ActionButton {
-                                        text: qsTr("Copy") + "  Ctrl+C"
-                                        iconName: "copy"
-                                        subtle: true
-                                        buttonHeight: 28
-                                        onClicked: backend.copySelectedMessages()
-                                    }
-                                    IconButton {
-                                        implicitWidth: 28
-                                        implicitHeight: 28
-                                        iconName: "close"
-                                        iconSize: 13
-                                        onClicked: backend.clearMessageSelection()
-                                    }
-                                }
-                            }
-
                             // Floating Jump-to-latest pill when scrolled up
                             ActionButton {
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -2328,7 +2254,7 @@ ApplicationWindow {
                                 text: qsTr("Jump to latest")
                                 iconName: "chevron-down"
                                 buttonHeight: 30
-                                opacity: (win.atBottom || backend.selectedMessageCount > 0) ? 0.0 : 0.96
+                                opacity: win.atBottom ? 0.0 : 0.96
                                 visible: opacity > 0.02
                                 onClicked: {
                                     win.atBottom = true

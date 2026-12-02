@@ -29,21 +29,20 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    // Set when opened on a message bubble: adds Select message / Copy selected.
-    property real messageId: -1
-    property bool messageSelected: false
+    // Opened on a message bubble (read-only message text).
+    property bool onMessage: false
     // Text selected across several messages (Main.qml owns it): Copy copies all of it.
     property bool crossSelectionActive: false
     signal copyCrossSelection()
+    // Select all on a message selects the whole conversation (like Ctrl+A).
+    signal selectWholeConversation()
 
     // The link under the click, when it was on one.
     property string link: ""
-    readonly property bool onMessage: messageId >= 0
 
-    function openFor(item, px, py, msgId, msgSelected) {
+    function openFor(item, px, py, isMessage) {
         target = item
-        messageId = msgId === undefined ? -1 : msgId
-        messageSelected = msgSelected === true
+        onMessage = isMessage === true
         // Opening the popup takes focus, which clears the visible selection;
         // remember it so the chosen action applies to what was selected.
         selStart = item.selectionStart
@@ -52,9 +51,8 @@ Popup {
         const p = item.mapToItem(parent, px, py)
         // implicitHeight is not laid out until first shown, so compute it:
         // editable = 5 rows + separator, read-only = 2 rows (32px rows, no spacing).
-        const msgRows = messageId < 0 ? 0 : (5 + 32 + (backend.selectedMessageCount > 0 ? 32 : 0))
         const linkRows = link.length > 0 ? (2 * 32 + 5) : 0
-        const h = !item.readOnly ? (5 * 32 + 5 + 8) : (2 * 32 + 8 + msgRows + linkRows)
+        const h = !item.readOnly ? (5 * 32 + 5 + 8) : (2 * 32 + 8 + linkRows)
         anchorY = p.y
         x = Math.max(8, Math.min(p.x, parent.width - width - 8))
         y = placeY(h)
@@ -259,36 +257,13 @@ Popup {
             label: qsTr("Select all")
             shortcut: "Ctrl+A"
             active: menu.hasText
-            onTriggered: menu.run(function(t) { t.selectAll() })
-        }
-
-        Rectangle {
-            visible: menu.onMessage
-            Layout.fillWidth: true
-            Layout.topMargin: 2
-            Layout.bottomMargin: 2
-            implicitHeight: 1
-            color: theme.borderSubtle
-        }
-
-        MenuRow {
-            visible: menu.onMessage
-            label: menu.messageSelected ? qsTr("Deselect message") : qsTr("Select message")
-            shortcut: "Ctrl+Click"
             onTriggered: {
-                const id = menu.messageId
-                menu.close()
-                backend.toggleMessageSelected(id)
-            }
-        }
-
-        MenuRow {
-            visible: menu.onMessage && backend.selectedMessageCount > 0
-            label: qsTr("Copy %n selected", "", backend.selectedMessageCount)
-            iconName: "copy"
-            onTriggered: {
-                menu.close()
-                backend.copySelectedMessages()
+                if (menu.onMessage) {
+                    menu.close()
+                    menu.selectWholeConversation()
+                } else {
+                    menu.run(function(t) { t.selectAll() })
+                }
             }
         }
     }

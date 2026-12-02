@@ -1,7 +1,5 @@
 {
   "%n contacts": { "one": "%n contact", "other": "%n contacts" },
   "Synced %n contacts from iPhone": { "one": "Synced %n contact from iPhone", "other": "Synced %n contacts from iPhone" },
-  "Copied %n message(s)": { "one": "Copied %n message", "other": "Copied %n messages" },
-  "%n selected": { "one": "%n selected", "other": "%n selected" },
-  "Copy %n selected": { "one": "Copy %n selected message", "other": "Copy %n selected messages" }
+  "Copied %n message(s)": { "one": "Copied %n message", "other": "Copied %n messages" }
 }

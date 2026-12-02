@@ -21,7 +21,6 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     : QObject(parent),
       m_avatars(dbPath.isEmpty() ? QString() : QFileInfo(dbPath).absolutePath()),
       m_filePicker(this) {
-    connect(&m_messagesModel, &MessageListModel::selectionChanged, this, &Backend::messageSelectionChanged);
     QString resolvedDb = dbPath;
     if (resolvedDb.isEmpty()) {
         QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -581,8 +580,15 @@ bool Backend::retryMessage(qint64 messageId, const QString &body) {
     return true;
 }
 
-void Backend::copySelectedMessages() {
-    const QVector<StoredMessage> msgs = m_messagesModel.selectedMessages();
+void Backend::copyMessageParts(const QVariantList &rows, const QStringList &parts) {
+    QVector<StoredMessage> msgs;
+    for (int i = 0; i < rows.size() && i < parts.size(); ++i) {
+        StoredMessage m = m_messagesModel.messageAtRow(rows[i].toInt());
+        if (m.id == 0 && m.body.isEmpty())
+            continue;
+        m.body = parts[i];
+        msgs.append(m);
+    }
     if (msgs.isEmpty())
         return;
     const QString direct = m_activeThread ? m_activeThread->title : QString();

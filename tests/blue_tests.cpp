@@ -382,7 +382,7 @@ private slots:
                  QString("ok: https://www.example.com/a/b?utm=1 no"));
     }
 
-    void messageSelectionCopiesAReadableTranscript() {
+    void selectedTextCopiesAsAReadableTranscript() {
         auto msg = [](qint64 id, const char *dir, const char *sender, const char *body, QDateTime when) {
             blue::StoredMessage m;
             m.id = id;
@@ -405,16 +405,12 @@ private slots:
 
         blue::MessageListModel model;
         model.setMessages(msgs, false);
-        QCOMPARE(model.selectedCount(), 0);
-        model.toggleSelected(2);
-        model.selectRange(2, 4);   // Shift+click from message 2 to 4
-        QCOMPARE(model.selectedCount(), 3);
-        // Row 0 is the newest message; its "selected" role reflects the selection.
-        QCOMPARE(model.data(model.index(0), blue::MessageListModel::SelectedRole).toBool(), true);
-        QCOMPARE(model.data(model.index(3), blue::MessageListModel::SelectedRole).toBool(), false);
-        const auto sel = model.selectedMessages();
-        QCOMPARE(sel.size(), 3);
-        QCOMPARE(sel.first().id, qint64(2)); // chronological
+        // Row 0 is the newest message.
+        QCOMPARE(model.messageAtRow(0).id, qint64(4));
+        QCOMPARE(model.messageAtRow(3).id, qint64(1));
+        QCOMPARE(model.messageAtRow(9).id, qint64(0));
+        // Text dragged across messages 2..4 (oldest first).
+        const QVector<blue::StoredMessage> sel{model.messageAtRow(2), model.messageAtRow(1), model.messageAtRow(0)};
 
         const QLocale loc;
         const auto t = blue::formatTranscript(sel, false, "Maja Lind", "Me");
@@ -430,10 +426,6 @@ private slots:
         // Same person within a few minutes shares one name line.
         const auto both = blue::formatTranscript({msgs[0], msgs[1]}, false, "Maja Lind", "Me");
         QCOMPARE(both.plain.count("Maja Lind,"), 1);
-
-        // Showing another conversation clears the selection.
-        model.setMessages({msg(9, "in", "Sam", "Yo", d2)}, false);
-        QCOMPARE(model.selectedCount(), 0);
     }
 
     void storeResolvesNumbersSharedBySeveralContacts() {

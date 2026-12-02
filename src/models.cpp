@@ -309,7 +309,6 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const {
     case GroupedWithNextRole: return meta.withNext;
     case ShowTimestampRole:
         return !meta.withNext || (m.direction == "out" && m.status != "sent");
-    case SelectedRole: return m_selected.contains(m.id);
     default: return {};
     }
 }
@@ -330,7 +329,6 @@ QHash<int, QByteArray> MessageListModel::roleNames() const {
         {GroupedWithPrevRole, "groupedWithPrev"},
         {GroupedWithNextRole, "groupedWithNext"},
         {ShowTimestampRole, "showTimestamp"},
-        {SelectedRole, "selected"},
     };
 }
 
@@ -376,75 +374,13 @@ void MessageListModel::setMessages(QVector<StoredMessage> messages, bool isGroup
     m_messages = std::move(messages);
     m_isGroup = isGroup;
     recomputeMeta(0);
-    const bool hadSelection = !m_selected.isEmpty();
-    m_selected.clear();
     endResetModel();
-    if (hadSelection)
-        emit selectionChanged();
 }
 
-int MessageListModel::storageIndexOf(qint64 id) const {
-    for (int i = m_messages.size() - 1; i >= 0; --i)
-        if (m_messages[i].id == id)
-            return i;
-    return -1;
-}
-
-void MessageListModel::emitSelectedChanged(int storageIndex) {
-    const QModelIndex idx = index(m_messages.size() - 1 - storageIndex);
-    emit dataChanged(idx, idx, {SelectedRole});
-}
-
-void MessageListModel::toggleSelected(qint64 id) {
-    const int i = storageIndexOf(id);
-    if (i < 0)
-        return;
-    if (!m_selected.remove(id))
-        m_selected.insert(id);
-    emitSelectedChanged(i);
-    emit selectionChanged();
-}
-
-void MessageListModel::selectRange(qint64 anchorId, qint64 id) {
-    int a = storageIndexOf(anchorId);
-    const int b = storageIndexOf(id);
-    if (b < 0)
-        return;
-    if (a < 0)
-        a = b;
-    for (int i = qMin(a, b); i <= qMax(a, b); ++i) {
-        if (!m_selected.contains(m_messages[i].id)) {
-            m_selected.insert(m_messages[i].id);
-            emitSelectedChanged(i);
-        }
-    }
-    emit selectionChanged();
-}
-
-void MessageListModel::selectAll() {
-    if (m_messages.isEmpty())
-        return;
-    for (const StoredMessage &m : m_messages)
-        m_selected.insert(m.id);
-    emit dataChanged(index(0), index(m_messages.size() - 1), {SelectedRole});
-    emit selectionChanged();
-}
-
-void MessageListModel::clearSelection() {
-    if (m_selected.isEmpty())
-        return;
-    m_selected.clear();
-    if (!m_messages.isEmpty())
-        emit dataChanged(index(0), index(m_messages.size() - 1), {SelectedRole});
-    emit selectionChanged();
-}
-
-QVector<StoredMessage> MessageListModel::selectedMessages() const {
-    QVector<StoredMessage> out;
-    for (const StoredMessage &m : m_messages)
-        if (m_selected.contains(m.id))
-            out.append(m);
-    return out;
+StoredMessage MessageListModel::messageAtRow(int row) const {
+    if (row < 0 || row >= m_messages.size())
+        return {};
+    return m_messages[m_messages.size() - 1 - row];
 }
 
 ClipboardTranscript formatTranscript(const QVector<StoredMessage> &messages, bool isGroup,

@@ -20,7 +20,6 @@ class Backend : public QObject {
 
     Q_PROPERTY(QObject *threads READ threadsModel CONSTANT)
     Q_PROPERTY(QObject *messages READ messagesModel CONSTANT)
-    Q_PROPERTY(int selectedMessageCount READ selectedMessageCount NOTIFY messageSelectionChanged)
     Q_PROPERTY(QObject *devices READ devicesModel CONSTANT)
     Q_PROPERTY(QObject *contacts READ contactsModel CONSTANT)
 
@@ -169,16 +168,12 @@ public:
     // Rich text with short clickable links, or "" when the text has none.
     Q_INVOKABLE QString linkLabelsToUrls(const QString &copied, const QString &body) const { return expandLinkLabels(copied, body); }
     Q_INVOKABLE QString linkify(const QString &text, const QString &color) const;
-    // Selecting messages (Ctrl/Shift+click, Ctrl+A) and copying them as a
-    // readable transcript (Ctrl+C).
-    int selectedMessageCount() const { return m_messagesModel.selectedCount(); }
-    Q_INVOKABLE void toggleMessageSelected(qint64 messageId) { m_messagesModel.toggleSelected(messageId); }
-    Q_INVOKABLE void selectMessageRange(qint64 anchorId, qint64 messageId) { m_messagesModel.selectRange(anchorId, messageId); }
-    Q_INVOKABLE void selectAllMessages() { m_messagesModel.selectAll(); }
     // Original text of the message at a row of the conversation (row 0 = newest).
-    Q_INVOKABLE QString messageBodyAt(int row) const { return m_messagesModel.data(m_messagesModel.index(row), MessageListModel::BodyRole).toString(); }
-    Q_INVOKABLE void clearMessageSelection() { m_messagesModel.clearSelection(); }
-    Q_INVOKABLE void copySelectedMessages();
+    Q_INVOKABLE QString messageBodyAt(int row) const { return m_messagesModel.messageAtRow(row).body; }
+    // Copies text selected across several messages (rows oldest first, with the
+    // selected part of each) as a readable transcript: names and times, plain
+    // text and HTML.
+    Q_INVOKABLE void copyMessageParts(const QVariantList &rows, const QStringList &parts);
     Q_INVOKABLE QString draftForThread(const QString &threadKey) const;
     Q_INVOKABLE void setDraftForThread(const QString &threadKey, const QString &text);
     Q_INVOKABLE QString startConversation(const QString &address, const QString &displayName = {});
@@ -216,7 +211,6 @@ public:
     Q_INVOKABLE QString formatThreadTime(qint64 epochMs) const;
 
 signals:
-    void messageSelectionChanged();
     void statusChanged();
     void activeThreadChanged();
     void searchQueryChanged();

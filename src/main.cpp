@@ -50,8 +50,12 @@ void useColorEmojiFont() {
     for (const char *name : {"Noto Color Emoji", "Twemoji", "JoyPixels", "Apple Color Emoji", "Segoe UI Emoji", "OpenMoji Color"})
         if (families.contains(QLatin1String(name)))
             emoji << QLatin1String(name);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0) // older Qt picks the emoji font on its own
     if (!emoji.isEmpty())
         QFontDatabase::setApplicationEmojiFontFamilies(emoji);
+#else
+    Q_UNUSED(emoji);
+#endif
 }
 
 // Hyprland only focuses another app's window on request; ask it directly
@@ -1034,7 +1038,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     useColorEmojiFont();
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.2.17");
+    app.setApplicationVersion("0.2.18");
     // The Wayland app_id must match the installed .desktop file for the dock icon.
     app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
                                ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue-messages"));

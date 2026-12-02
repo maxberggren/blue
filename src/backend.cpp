@@ -78,6 +78,25 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
             emit notificationActivated(threadKey);
         }
     });
+    connect(m_transport, &Transport::notificationReplied, this, [this](const QString &threadKey, const QString &text) {
+        const auto thread = m_store.getThread(threadKey);
+        auto failed = [this, threadKey](const QString &why) {
+            m_transport->showDesktopNotification(tr("Reply not sent"), why, threadKey);
+        };
+        if (!thread || thread->replyAddresses.isEmpty())
+            return failed(tr("This conversation has no reply address."));
+        if (thread->isGroup && !thread->groupConfirmed)
+            return failed(tr("Confirm the group recipients in Blue before replying."));
+        // Replying means it was read.
+        const QStringList handles = m_store.markThreadRead(threadKey);
+        for (const QString &h : handles)
+            m_transport->markMessageRead(h);
+        sendTextToThread(threadKey, thread->title, thread->isGroup, thread->replyAddresses, text,
+                         [failed](const QString &outcome, const QString &error, qint64) {
+                             if (outcome == QStringLiteral("failed"))
+                                 failed(error);
+                         });
+    });
     connect(m_transport, &Transport::pairingPromptChanged, this, [this](const QString &name, const QString &passkey) {
         m_pairingDeviceName = name;
         m_pairingPasskey = passkey;

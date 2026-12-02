@@ -17,6 +17,10 @@ Popup {
 
     property real anchorY: 0
 
+    // Popups live in the window overlay, outside the zoomed content, so
+    // they apply the zoom themselves (x/y are already mapped through it).
+    scale: backend.uiZoom
+    transformOrigin: Popup.TopLeft
     padding: 4
     width: 196
     // Qt keeps the popup at least this far inside the window on every side.
@@ -67,7 +71,7 @@ Popup {
     enter: Transition {
         ParallelAnimation {
             NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
-            NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.96 * backend.uiZoom; to: backend.uiZoom; duration: 110; easing.type: Easing.OutCubic }
         }
     }
     exit: Transition {

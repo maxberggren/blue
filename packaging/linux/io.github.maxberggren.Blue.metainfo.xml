@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.4" date="2026-12-02">
+      <description><p>More varied, easier to tell apart profile pictures; reply straight from notifications where the desktop supports it; right-click menus follow the zoom level.</p></description>
+    </release>
     <release version="0.2.3" date="2026-12-02">
       <description><p>The package and command are now called blue-messages, so they no longer clash with the unrelated blue package on the AUR.</p></description>
     </release>

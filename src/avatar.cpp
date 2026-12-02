@@ -56,6 +56,22 @@ RgbF hslToRgb(double hDeg, double sPct, double lPct) {
     return {hue2rgb(p, q, h + 1.0 / 3.0), hue2rgb(p, q, h), hue2rgb(p, q, h - 1.0 / 3.0)};
 }
 
+double relLuminance(const RgbF &c) {
+    auto lin = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+}
+
+// HSL colour, darkened until white initials on it stay readable. Yellows and
+// greens are much brighter than blues at the same HSL lightness.
+RgbF readableHsl(double hDeg, double sPct, double lPct, double maxLuminance) {
+    RgbF c = hslToRgb(hDeg, sPct, lPct);
+    while (relLuminance(c) > maxLuminance && lPct > 10.0) {
+        lPct -= 1.5;
+        c = hslToRgb(hDeg, sPct, lPct);
+    }
+    return c;
+}
+
 RgbF lerpRgb(const RgbF &a, const RgbF &b, double t) {
     t = std::clamp(t, 0.0, 1.0);
     return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
@@ -324,18 +340,45 @@ QImage AvatarManager::generateFrozenSmoke(const QString &seedKey, int sizePx, bo
     const QString canonical = canonicalAvatarKey(seedKey);
     SeededRng rng(canonical.isEmpty() ? QStringLiteral("blue-default") : canonical);
 
-    // Soffa-inspired 4-color per-person palette: rich, moody, non-neon hues +
-    // one distant accent streak.
+    // One clear colour family per person, so avatars tell people apart at a
+    // glance: the hue is spread evenly over the wheel, and each avatar also gets
+    // its own mood (deep, vivid or soft) and accent style.
     const double baseHue = rng.pick(0.0, 360.0);
     const double side = rng.pick(0.0, 1.0) < 0.5 ? 1.0 : -1.0;
-    const double h2 = baseHue + side * rng.pick(28.0, 135.0);
-    const double h3 = baseHue - side * rng.pick(55.0, 175.0);
-    const double h4 = baseHue + side * rng.pick(150.0, 210.0);
+    const double scheme = rng.pick(0.0, 1.0);
+    const double mood = rng.pick(0.0, 1.0);
 
-    const RgbF c1 = hslToRgb(baseHue, rng.pick(52.0, 72.0), rng.pick(46.0, 56.0));
-    const RgbF c2 = hslToRgb(h2, rng.pick(44.0, 64.0), rng.pick(60.0, 72.0));
-    const RgbF c3 = hslToRgb(h3, rng.pick(46.0, 68.0), rng.pick(22.0, 34.0));
-    const RgbF c4 = hslToRgb(h4, rng.pick(72.0, 88.0), rng.pick(58.0, 68.0));
+    // Neighbouring hues keep the main colour readable; the accent decides the character.
+    const double h2 = baseHue + side * rng.pick(14.0, 34.0);
+    const double h3 = baseHue - side * rng.pick(8.0, 28.0);
+    double h4;
+    if (scheme < 0.55)
+        h4 = baseHue + side * rng.pick(36.0, 62.0);          // analogous glow
+    else if (scheme < 0.85)
+        h4 = baseHue + 180.0 + rng.pick(-25.0, 25.0);        // complementary streak
+    else
+        h4 = baseHue + side * rng.pick(95.0, 130.0);         // split accent
+
+    double sat, light;
+    if (mood < 0.34) {        // deep
+        sat = rng.pick(58.0, 78.0);
+        light = rng.pick(34.0, 42.0);
+    } else if (mood < 0.72) { // vivid
+        sat = rng.pick(70.0, 90.0);
+        light = rng.pick(44.0, 52.0);
+    } else {                  // soft
+        sat = rng.pick(40.0, 58.0);
+        light = rng.pick(50.0, 58.0);
+    }
+
+    // Yellow-greens look neon at full saturation; tone them down a little.
+    const double hueMod = std::fmod(std::fmod(baseHue, 360.0) + 360.0, 360.0);
+    if (hueMod > 60.0 && hueMod < 160.0)
+        sat *= 0.78;
+    const RgbF c1 = readableHsl(baseHue, sat, light, 0.20);
+    const RgbF c2 = readableHsl(h2, sat * rng.pick(0.85, 1.05), light + rng.pick(10.0, 18.0), 0.32);
+    const RgbF c3 = hslToRgb(h3, sat * rng.pick(0.8, 1.0), light * rng.pick(0.45, 0.62));
+    const RgbF c4 = readableHsl(h4, rng.pick(62.0, 86.0), rng.pick(54.0, 66.0), 0.40);
 
     const double angle = rng.pick(-3.14159, 3.14159);
     const double streakAngle = rng.pick(-3.14159, 3.14159);

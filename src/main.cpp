@@ -60,7 +60,7 @@ void usage(FILE *out) {
         "                                                Sync inbox and/or contacts from iPhone\n"
         "  watch [--json]                                Stream incoming messages live (NDJSON with --json)\n"
         "  mcp [--allow-send]                            Run an MCP (Model Context Protocol) JSON-RPC stdio server\n"
-        "  screenshot <out.png> [--live-theme] [--setup] [--new-chat] [--help-overlay] [--lang CODE] [--size WxH]\n"
+        "  screenshot <out.png> [--live-theme] [--setup] [--new-chat] [--help-overlay] [--lang CODE] [--size WxH] [--zoom Z] [--menu thread]\n"
         "                                                Render the window offscreen with demo data\n"
         "  skill install                                 Install the Blue agent skill to ~/.agents/skills/blue-messages/\n"
         "\n"
@@ -908,7 +908,19 @@ int cmdScreenshot(int argc, char **argv) {
         window->setProperty("newChatVisible", true);
     if (hasFlag(argc, argv, "--help-overlay"))
         window->setProperty("helpVisible", true);
+    if (const char *zoom = optionValue(argc, argv, "--zoom"))
+        backend.setUiZoom(QString::fromLatin1(zoom).toDouble());
     window->show();
+    // --menu thread opens the conversation right-click menu (for checking its look).
+    if (const char *menu = optionValue(argc, argv, "--menu")) {
+        if (auto *popup = window->findChild<QObject *>(QStringLiteral("threadMenu"))) {
+            if (std::strcmp(menu, "thread") == 0) {
+                popup->setProperty("x", 60);
+                popup->setProperty("y", 90);
+                QMetaObject::invokeMethod(popup, "open");
+            }
+        }
+    }
 
     QEventLoop loop;
     QTimer::singleShot(260, &loop, &QEventLoop::quit);
@@ -969,7 +981,7 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.2.3");
+    app.setApplicationVersion("0.2.4");
     // The Wayland app_id must match the installed .desktop file for the dock icon.
     app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
                                ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue-messages"));

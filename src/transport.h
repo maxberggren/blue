@@ -86,6 +86,8 @@ signals:
     // outcome: "sent", "uncertain", "failed"
     void pairingPromptChanged(const QString &deviceName, const QString &passkey);
     void notificationActivated(const QString &threadKey);
+    // Text typed into a notification's reply box (freedesktop "inline-reply").
+    void notificationReplied(const QString &threadKey, const QString &text);
     void notice(const QString &text);
 };
 

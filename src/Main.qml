@@ -141,6 +141,10 @@ ApplicationWindow {
             open()
         }
 
+        // Popups live in the window overlay, outside the zoomed content, so
+        // they apply the zoom themselves (x/y are already mapped through it).
+        scale: backend.uiZoom
+        transformOrigin: Popup.TopLeft
         padding: 4
         width: 196
         modal: false
@@ -150,7 +154,7 @@ ApplicationWindow {
         enter: Transition {
             ParallelAnimation {
                 NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.96 * backend.uiZoom; to: backend.uiZoom; duration: 110; easing.type: Easing.OutCubic }
             }
         }
         exit: Transition {
@@ -304,12 +308,14 @@ ApplicationWindow {
     // Right-click Cut/Copy/Paste menu for the composer and message bubbles.
     TextContextMenu {
         id: textMenu
+        objectName: "textMenu"
         parent: rootFocus
     }
 
     // Sidebar thread right-click context menu (styled to match Omarchy theme)
     Popup {
         id: threadMenu
+        objectName: "threadMenu"
         parent: rootFocus
         property string targetKey: ""
         property string targetTitle: ""
@@ -317,6 +323,10 @@ ApplicationWindow {
         property bool targetPinned: false
         property int targetUnread: 0
 
+        // Popups live in the window overlay, outside the zoomed content, so
+        // they apply the zoom themselves (x/y are already mapped through it).
+        scale: backend.uiZoom
+        transformOrigin: Popup.TopLeft
         padding: 4
         width: 220
         // Keep the menu inside the window however many rows it has.
@@ -329,7 +339,7 @@ ApplicationWindow {
         enter: Transition {
             ParallelAnimation {
                 NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.96 * backend.uiZoom; to: backend.uiZoom; duration: 110; easing.type: Easing.OutCubic }
             }
         }
         exit: Transition {

@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.20" date="2026-12-02">
+      <description><p>Fix automatic Bluetooth Classic reconnect (dial profiles via Device1.Connect while tracking Bearer.BREDR1 state), keep the collapsed-sidebar unread badge above the avatar, and optically center unread count digits with TextMetrics.</p></description>
+    </release>
     <release version="0.2.19" date="2026-12-02">
       <description><p>More reliable Bluetooth reconnects when returning to range, iMessage-style large emoji-only messages, clean SQLite WAL flushing with automatic recovery from sync/database corruption, and Syncthing multi-computer sync guidance.</p></description>
     </release>

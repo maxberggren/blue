@@ -27,6 +27,13 @@ the iPhone, installs Blue (the native package on Arch-based systems, the Flatpak
 else), and checks the result. It asks for your password once. Run the same command again to
 update. To see what it would do first, add `-s -- --dry-run` after `sh`.
 
+On Arch you can install from the AUR instead, then let the script set up Bluetooth only:
+
+```bash
+yay -S blue-messages
+curl -fsSL https://raw.githubusercontent.com/maxberggren/blue/master/install.sh | sh -s -- --bluetooth-only
+```
+
 Then pair your iPhone:
 
 1. Open Blue from your app launcher, press `S`, click **Scan** and pick your iPhone.
@@ -154,7 +161,7 @@ CI builds and tests on Arch, Ubuntu 24.04, Debian and Fedora, and builds the Fla
 publish the Arch packages and Flatpak bundles for `x86_64` and `aarch64`.
 
 ```bash
-bin/aur-update 0.2.3   # pin packaging/aur to a release for the AUR (blue-messages)
+bin/aur-update 0.2.6 --push   # pin packaging/aur to a release and publish it to the AUR (blue-messages)
 ```
 
 ## License

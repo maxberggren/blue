@@ -1,13 +1,30 @@
 #!/bin/sh
 # Bumps packaging/aur to a released version, pins its checksum and writes
-# .SRCINFO. Then push packaging/aur/{PKGBUILD,.SRCINFO,blue-messages.install}
-# to ssh://aur@aur.archlinux.org/blue-messages.git.
+# .SRCINFO. With --push it also publishes the package to the AUR
+# (ssh://aur@aur.archlinux.org/blue-messages.git).
+#   bin/aur-update 0.2.6 [--push]
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-VERSION="${1:?usage: bin/aur-update <version, e.g. 0.2.0>}"
+VERSION="${1:?usage: bin/aur-update <version, e.g. 0.2.6> [--push]}"
 cd "$ROOT/packaging/aur"
 URL="https://github.com/maxberggren/blue/archive/refs/tags/v$VERSION.tar.gz"
 SUM="$(curl -fsSL "$URL" | sha256sum | cut -d' ' -f1)"
 sed -i -E "s/^pkgver=.*/pkgver=$VERSION/; s/^pkgrel=.*/pkgrel=1/; s/^sha256sums=.*/sha256sums=('$SUM')/" PKGBUILD
 makepkg --printsrcinfo > .SRCINFO
 echo "Updated to $VERSION ($SUM)"
+
+if [ "${2:-}" = --push ]; then
+    TMP="$(mktemp -d)"
+    trap 'rm -rf "$TMP"' EXIT
+    git clone -q ssh://aur@aur.archlinux.org/blue-messages.git "$TMP/aur"
+    cp PKGBUILD .SRCINFO blue-messages.install "$TMP/aur/"
+    cd "$TMP/aur"
+    git add PKGBUILD .SRCINFO blue-messages.install
+    if git diff --cached --quiet; then
+        echo "The AUR already has $VERSION."
+    else
+        git commit -qm "Update to $VERSION"
+        git push -q origin HEAD:master
+        echo "Published blue-messages $VERSION to the AUR."
+    fi
+fi

@@ -1847,6 +1847,7 @@ ApplicationWindow {
                                     required property bool groupedWithPrev
                                     required property bool groupedWithNext
                                     required property bool showTimestamp
+                                    required property bool emojiOnly
 
                                     readonly property bool outgoing: direction === "out"
                                     readonly property bool canRetry: outgoing && (status === "failed" || status === "uncertain")

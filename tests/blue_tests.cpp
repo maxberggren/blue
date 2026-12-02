@@ -375,6 +375,11 @@ private slots:
         QVERIFY(html.contains("See &lt;b&gt;this&lt;/b&gt;:"));
         QVERIFY(html.contains("image://icon/link/00f"));
         QVERIFY(blue::linkifyMessage("a\nhttps://x.se/y", "#00f", "i").startsWith("a<br><a "));
+
+        // Copying part of a message with a link gives the real address back.
+        const QString body = "Look: https://www.example.com/a/b?utm=1 now";
+        QCOMPARE(blue::expandLinkLabels(QString("ok: ") + QChar(0xFFFC) + QChar(0x2009) + "example.com/a/b no", body),
+                 QString("ok: https://www.example.com/a/b?utm=1 no"));
     }
 
     void messageSelectionCopiesAReadableTranscript() {

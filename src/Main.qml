@@ -123,6 +123,57 @@ ApplicationWindow {
     // Selected messages: Ctrl+C copies them as a transcript (unless some text
     // is selected, which copies as usual); Ctrl+A selects the whole conversation.
     property real selectionAnchor: -1
+
+    // Text selected across several bubbles by dragging: rows a and b with a
+    // character position in each (row 0 is the newest message, at the bottom).
+    property var textSel: null
+    function setTextSelection(a, aPos, b, bPos) {
+        if (textSel && textSel.a === a && textSel.aPos === aPos && textSel.b === b && textSel.bPos === bPos)
+            return
+        textSel = { a: a, aPos: aPos, b: b, bPos: bPos }
+    }
+    function clearTextSelection() { textSel = null }
+    // The part of row i that is selected, as [start, end], or null.
+    function textSelRange(i, len) {
+        const t = textSel
+        if (!t || t.a === t.b && t.aPos === t.bPos)
+            return null
+        const top = Math.max(t.a, t.b), bottom = Math.min(t.a, t.b)
+        if (i > top || i < bottom)
+            return null
+        if (top === bottom)
+            return [Math.min(t.aPos, t.bPos), Math.max(t.aPos, t.bPos)]
+        const topPos = top === t.a ? t.aPos : t.bPos
+        const bottomPos = bottom === t.a ? t.aPos : t.bPos
+        if (i === top) return [topPos, len]
+        if (i === bottom) return [0, bottomPos]
+        return [0, len]
+    }
+    // Copy the cross-message selection, oldest first, one message per line.
+    // Fully selected messages copy their original text (full link addresses).
+    function copyTextSelection() {
+        const t = textSel
+        if (!t)
+            return
+        const parts = []
+        for (let i = Math.max(t.a, t.b); i >= Math.min(t.a, t.b); --i) {
+            const item = messageList.itemAtIndex(i)
+            const part = item ? item.selectedPart() : backend.messageBodyAt(i)
+            if (part.length > 0)
+                parts.push(part)
+        }
+        backend.copyText(parts.join("\n"))
+    }
+    Shortcut {
+        sequences: [StandardKey.Copy]
+        context: Qt.ApplicationShortcut
+        enabled: win.textSel !== null && !win.typingFocused
+        onActivated: win.copyTextSelection()
+    }
+    Connections {
+        target: backend
+        function onActiveThreadChanged() { win.clearTextSelection() }
+    }
     Shortcut {
         sequences: [StandardKey.Copy]
         context: Qt.ApplicationShortcut
@@ -147,6 +198,7 @@ ApplicationWindow {
             else if (win.helpVisible) win.helpVisible = false
             else if (win.newChatVisible) win.newChatVisible = false
             else if (win.setupVisible) win.setupVisible = false
+            else if (win.textSel !== null) win.clearTextSelection()
             else if (backend.selectedMessageCount > 0) backend.clearMessageSelection()
             else if (searchField.inputActiveFocus) { backend.searchQuery = ""; rootFocus.forceActiveFocus() }
             else if (composer.activeFocus) rootFocus.forceActiveFocus()
@@ -338,6 +390,8 @@ ApplicationWindow {
         id: textMenu
         objectName: "textMenu"
         parent: rootFocus
+        crossSelectionActive: win.textSel !== null
+        onCopyCrossSelection: win.copyTextSelection()
     }
 
     // Sidebar thread right-click context menu (styled to match Omarchy theme)
@@ -870,50 +924,6 @@ ApplicationWindow {
                 }
             }
 
-            // Ephemeral toast banner
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: backend.noticeText.length > 0 ? noticeRow.implicitHeight + 12 : 0
-                visible: Layout.preferredHeight > 0
-                clip: true
-                color: theme.accentSubtle
-
-                Behavior on Layout.preferredHeight { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: theme.borderSubtle
-                }
-
-                RowLayout {
-                    id: noticeRow
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.leftMargin: 16
-                    anchors.rightMargin: 10
-                    spacing: 10
-
-                    Label {
-                        Layout.fillWidth: true
-                        text: backend.noticeText
-                        color: theme.textPrimary
-                        font.pixelSize: 12
-                        wrapMode: Text.WordWrap
-                    }
-
-                    IconButton {
-                        implicitWidth: 26
-                        implicitHeight: 26
-                        iconName: "close"
-                        iconSize: 14
-                        onClicked: backend.dismissNotice()
-                    }
-                }
-            }
 
             // Main split view
             RowLayout {
@@ -1157,6 +1167,10 @@ ApplicationWindow {
                                                     border.color: theme.accent
                                                     border.width: 1
 
+                                                    // Text cursor over the whole box, padding included (no clicks taken).
+
+                                                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: Qt.IBeamCursor }
+
                                                     Label {
                                                         anchors.fill: rowEdit
                                                         verticalAlignment: Text.AlignVCenter
@@ -1258,7 +1272,9 @@ ApplicationWindow {
 
                                     MouseArea {
                                         id: rowMouse
-                                        enabled: !threadRow.renaming
+                                        // Hidden, not just disabled, while renaming: a disabled MouseArea still
+                                        // sets the mouse cursor (a hand over the name editor).
+                                        visible: !threadRow.renaming
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -1579,6 +1595,8 @@ ApplicationWindow {
                                         Rectangle {
                                             visible: titleEdit.editing
                                             x: -7
+                                            // Text cursor over the whole box, padding included (no clicks taken).
+                                            MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: Qt.IBeamCursor }
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: Math.min(parent.width + 7,
                                                             Math.max(220, Math.max(titleEdit.contentWidth, titleHint.implicitWidth) + 24))
@@ -1715,7 +1733,9 @@ ApplicationWindow {
                                         border.color: rosterField.activeFocus ? theme.accent : theme.border
                                         border.width: 1
 
-                                        HoverHandler { cursorShape: Qt.IBeamCursor }
+                                        // Text cursor over the whole box, padding included (no clicks taken).
+
+                                        MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: Qt.IBeamCursor }
 
                                         TextInput {
                                             id: rosterField
@@ -1770,7 +1790,17 @@ ApplicationWindow {
                                 topMargin: 14
                                 bottomMargin: 14
                                 ScrollBar.vertical: ThinScrollBar {}
-
+                                // Mouse drags select text and messages; the wheel, touchpad
+                                // and touch still scroll.
+                                acceptedButtons: Qt.NoButton
+                                // (see messageInput below for wheel scrolling and drag-selecting)
+                                function scrollBy(dy) {
+                                    if (contentHeight + topMargin + bottomMargin <= height)
+                                        return // everything fits: nothing to scroll
+                                    const lo = originY - topMargin
+                                    const hi = Math.max(lo, originY + contentHeight + bottomMargin - height)
+                                    contentY = Math.max(lo, Math.min(hi, contentY + dy))
+                                }
                                 // A short conversation would hug the composer; keep it at
                                 // the top like before.
                                 readonly property real emptySpace:
@@ -1798,6 +1828,7 @@ ApplicationWindow {
                                 }
 
                                 delegate: Item {
+                                    id: msgRow
                                     required property double messageId
                                     required property string direction
                                     required property string senderName
@@ -1840,12 +1871,47 @@ ApplicationWindow {
                                         color: selected ? theme.accentSubtle : "transparent"
                                         MouseArea {
                                             anchors.fill: parent
-                                            enabled: parent.parent.selecting
+                                            // Hidden when not selecting (a disabled MouseArea would
+                                            // still show a hand over the whole row).
+                                            visible: parent.parent.selecting
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: function(mouse) { parent.parent.pick(mouse) }
                                         }
                                     }
                                     readonly property bool canRetry: outgoing && (status === "failed" || status === "uncertain")
+                                    required property int index
+                                    function textLength() { return msgText.length }
+                                    function textPosAtScene(sx, sy) {
+                                        const p = msgText.mapFromItem(null, sx, sy)
+                                        return msgText.positionAt(Math.max(0, Math.min(msgText.width - 1, p.x)),
+                                                                  Math.max(0, Math.min(msgText.height - 1, p.y)))
+                                    }
+                                    // Part of this message in a cross-message selection, for copying.
+                                    function selectedPart() {
+                                        const r = crossRange
+                                        if (!r)
+                                            return ""
+                                        if (r[0] <= 0 && r[1] >= msgText.length)
+                                            return body
+                                        if (!msgText.hasLinks)
+                                            return msgText.getText(r[0], r[1])
+                                        return backend.linkLabelsToUrls(msgText.getText(r[0], r[1]), body)
+                                    }
+                                    readonly property var crossRange: win.textSelRange(index, msgText.length)
+                                    property bool crossSelected: false
+                                    function applyCross() {
+                                        if (crossRange) {
+                                            msgText.select(crossRange[0], crossRange[1])
+                                            crossSelected = true
+                                        } else if (crossSelected) {
+                                            msgText.deselect()
+                                            crossSelected = false
+                                        }
+                                    }
+                                    // After the bubble's own mouse handling, which may still be
+                                    // extending a selection in the bubble the drag began in.
+                                    onCrossRangeChanged: Qt.callLater(applyCross)
+                                    Component.onCompleted: if (crossRange) Qt.callLater(applyCross)
                                     width: messageList.width
                                     height: msgCol.implicitHeight + (groupedWithPrev ? 2 : 8)
 
@@ -1970,6 +2036,9 @@ ApplicationWindow {
                                                         text: hasLinks ? richBody : body
                                                         color: outgoing ? theme.accentForeground : theme.textPrimary
                                                         selectionColor: outgoing ? "#33000000" : theme.accent
+                                                        selectedTextColor: theme.accentForeground
+                                                        // Losing focus drops a selection; keep a cross-message one.
+                                                        onActiveFocusChanged: if (!activeFocus && msgRow.crossRange) Qt.callLater(msgRow.applyCross)
                                                         font.family: theme.fontFamily
                                                         font.pixelSize: 14
                                                     }
@@ -2116,6 +2185,94 @@ ApplicationWindow {
                                                 }
                                             }
                                         }
+                                    }
+                                }
+                            }
+
+                            // Above the list, input-only: wheel/touchpad scrolling and drag-
+                            // selecting messages. Its handlers are passive for presses, so
+                            // bubbles underneath still get clicks and text selection.
+                            Item {
+                                id: messageInput
+                                anchors.fill: messageList
+
+                                WheelHandler {
+                                    target: null
+                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                    onWheel: function(event) {
+                                        const d = event.pixelDelta.y !== 0 ? event.pixelDelta.y
+                                                                          : event.angleDelta.y / 120 * 3 * 20
+                                        messageList.scrollBy(-d)
+                                    }
+                                }
+
+                                // Drag-select text across bubbles, like on a web page: from where
+                                // the press was, through every message in between, to the pointer.
+                                // Inside a single bubble the bubble selects its own text. Passive:
+                                // the press still reaches the bubble underneath.
+                                PointHandler {
+                                    id: dragSelect
+                                    acceptedButtons: Qt.LeftButton
+                                    acceptedModifiers: Qt.NoModifier
+                                    property real lastX: 0
+                                    property real lastY: 0
+                                    property real startY: 0
+                                    property int startIndex: -1
+                                    property int startPos: 0
+                                    property Item startItem: null
+
+                                    function rowAt(y) {
+                                        const p = messageList.contentItem.mapFromItem(messageList, messageList.width / 2, y)
+                                        const i = messageList.indexAt(p.x, p.y)
+                                        return i < 0 ? null : messageList.itemAtIndex(i)
+                                    }
+                                    function track(x, y) {
+                                        lastX = x
+                                        lastY = y
+                                        const cy = Math.max(1, Math.min(messageList.height - 1, y))
+                                        const row = rowAt(cy)
+                                        if (row) {
+                                            const p = messageInput.mapToItem(null, x, cy)
+                                            if (startIndex < 0) {
+                                                // Started beside/between messages: begin at the near edge.
+                                                startIndex = row.index
+                                                startPos = y > startY ? 0 : row.textLength()
+                                            }
+                                            if (row.index !== startIndex || win.textSel !== null)
+                                                win.setTextSelection(startIndex, startPos, row.index, row.textPosAtScene(p.x, p.y))
+                                        }
+                                        const edge = 36
+                                        dragScroll.step = y < edge ? -Math.min(24, (edge - y) / 2 + 2)
+                                                        : y > messageList.height - edge ? Math.min(24, (y - messageList.height + edge) / 2 + 2) : 0
+                                        if (dragScroll.step !== 0) dragScroll.start(); else dragScroll.stop()
+                                    }
+                                    onActiveChanged: {
+                                        if (active) {
+                                            win.clearTextSelection()
+                                            startY = point.position.y
+                                            startItem = rowAt(startY)
+                                            startIndex = startItem ? startItem.index : -1
+                                            const p = messageInput.mapToItem(null, point.position.x, point.position.y)
+                                            startPos = startItem ? startItem.textPosAtScene(p.x, p.y) : 0
+                                        } else {
+                                            dragScroll.stop()
+                                            startItem = null
+                                            // Keyboard focus off the bubble the drag began in, so
+                                            // Ctrl+C copies the whole cross-message selection.
+                                            if (win.textSel !== null)
+                                                rootFocus.forceActiveFocus()
+                                        }
+                                    }
+                                    onPointChanged: if (active) track(point.position.x, point.position.y)
+                                }
+                                Timer {
+                                    id: dragScroll
+                                    property real step: 0
+                                    interval: 16
+                                    repeat: true
+                                    onTriggered: {
+                                        messageList.scrollBy(step)
+                                        dragSelect.track(dragSelect.lastX, dragSelect.lastY)
                                     }
                                 }
                             }
@@ -2512,27 +2669,81 @@ ApplicationWindow {
             }
         }
     
+        // Notices ("Copied to clipboard", errors …) float over the window instead
+        // of taking space in the layout, so nothing moves when one appears.
+        Rectangle {
+            id: noticeToast
+            readonly property bool shown: backend.noticeText.length > 0
+            property string lastText: ""
+            Connections {
+                target: backend
+                function onNoticeTextChanged() { if (backend.noticeText.length > 0) noticeToast.lastText = backend.noticeText }
+            }
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: shown ? 68 : 56
+            z: 50
+            width: Math.min(noticeRow.implicitWidth + 26, parent.width - 32)
+            height: noticeRow.implicitHeight + 12
+            radius: theme.radius
+            color: theme.elevated
+            border.color: theme.border
+            border.width: 1
+            opacity: shown ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on y { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+            RowLayout {
+                id: noticeRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 14
+                anchors.rightMargin: 6
+                spacing: 8
+
+                Label {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 520
+                    text: noticeToast.lastText
+                    color: theme.textPrimary
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                }
+
+                IconButton {
+                    implicitWidth: 26
+                    implicitHeight: 26
+                    iconName: "close"
+                    iconSize: 14
+                    onClicked: backend.dismissNotice()
+                }
+            }
+        }
+
         // A press anywhere outside an open name editor ends the edit (saving it),
-        // even on things that don't take keyboard focus. The press still goes
-        // through to whatever is underneath.
-        MouseArea {
-            anchors.fill: parent
-            z: 1000
+        // even on things that don't take keyboard focus. A passive handler: it
+        // sees every press without taking it or changing the mouse cursor.
+        PointHandler {
             enabled: titleEdit.editing || win.sidebarRenameEditor !== null
             acceptedButtons: Qt.AllButtons
-            onPressed: function(mouse) {
-                mouse.accepted = false
+            onActiveChanged: {
+                if (!active)
+                    return
                 const ed = win.sidebarRenameEditor !== null ? win.sidebarRenameEditor
                                                             : (titleEdit.editing ? titleEdit : null)
                 if (!ed)
                     return
-                const p = mapToItem(ed, mouse.x, mouse.y)
+                const p = ed.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
                 if (p.x >= 0 && p.y >= 0 && p.x < ed.width && p.y < ed.height)
                     return
-                if (ed === titleEdit)
-                    titleEdit.commit()
-                else
-                    ed.finish(true)
+                // After this press has been delivered, so it still reaches its target.
+                Qt.callLater(function() {
+                    if (ed === titleEdit)
+                        titleEdit.commit()
+                    else if (win.sidebarRenameEditor === ed)
+                        ed.finish(true)
+                })
             }
         }
     }

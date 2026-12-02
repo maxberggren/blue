@@ -77,6 +77,24 @@ QString shortLinkLabel(const QString &url, int maxChars) {
     return label;
 }
 
+QString expandLinkLabels(const QString &copiedText, const QString &body) {
+    QString out = copiedText;
+    // The icon is an object replacement character, followed by a thin space.
+    static const QRegularExpression icon(QStringLiteral("\\x{FFFC}[\\x{2009} ]?"));
+    out.remove(icon);
+    auto it = linkPattern().globalMatch(body);
+    while (it.hasNext()) {
+        const QString url = trimLinkEnd(it.next().captured(0));
+        if (url.size() < 8)
+            continue;
+        const QString label = shortLinkLabel(url);
+        const qsizetype at = out.indexOf(label);
+        if (at >= 0)
+            out.replace(at, label.size(), url);
+    }
+    return out;
+}
+
 QString linkifyMessage(const QString &text, const QString &linkColor, const QString &iconSource) {
     QString out;
     qsizetype last = 0;

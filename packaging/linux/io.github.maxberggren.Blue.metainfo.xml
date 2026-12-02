@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.17" date="2026-12-02">
+      <description><p>Drag across messages to select their text, like on a web page, and copy it with Ctrl+C. Mouse pointers are the expected ones everywhere (text cursor in fields, hand on buttons, resize on the sidebar edge), and notices no longer push the conversation down.</p></description>
+    </release>
     <release version="0.2.16" date="2026-12-02">
       <description><p>Arrow keys no longer scroll a long message out of view in the message box.</p></description>
     </release>

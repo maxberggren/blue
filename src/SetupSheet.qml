@@ -463,6 +463,8 @@ Item {
                     checked: backend.notificationsEnabled
                     font.pixelSize: 12
                     onToggled: backend.notificationsEnabled = checked
+                    // Clickable like every other control: hand over box and label.
+                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: Qt.PointingHandCursor }
                 }
 
                 Item { Layout.fillWidth: true }

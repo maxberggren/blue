@@ -32,6 +32,10 @@ Popup {
     // Set when opened on a message bubble: adds Select message / Copy selected.
     property real messageId: -1
     property bool messageSelected: false
+    // Text selected across several messages (Main.qml owns it): Copy copies all of it.
+    property bool crossSelectionActive: false
+    signal copyCrossSelection()
+
     // The link under the click, when it was on one.
     property string link: ""
     readonly property bool onMessage: messageId >= 0
@@ -150,7 +154,8 @@ Popup {
             anchors.fill: parent
             hoverEnabled: true
             enabled: row.active
-            cursorShape: Qt.PointingHandCursor
+            // Greyed-out items aren't clickable: plain arrow.
+            cursorShape: row.active ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: row.triggered()
         }
     }
@@ -221,7 +226,13 @@ Popup {
             shortcut: "Ctrl+C"
             iconName: "copy"
             active: menu.hasSelection || (!menu.editable && menu.hasText)
-            onTriggered: menu.run(function(t) {
+            onTriggered: {
+                if (menu.onMessage && menu.crossSelectionActive) {
+                    menu.close()
+                    menu.copyCrossSelection()
+                    return
+                }
+                menu.run(function(t) {
                 if (t.selectionEnd > t.selectionStart) {
                     t.copy()
                 } else if (t.fullText !== undefined) {
@@ -232,7 +243,8 @@ Popup {
                     t.copy()
                     t.deselect()
                 }
-            })
+                })
+            }
         }
 
         MenuRow {

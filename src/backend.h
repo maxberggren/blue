@@ -167,6 +167,7 @@ public:
     Q_INVOKABLE bool retryMessage(qint64 messageId, const QString &body);
     Q_INVOKABLE void copyText(const QString &text);
     // Rich text with short clickable links, or "" when the text has none.
+    Q_INVOKABLE QString linkLabelsToUrls(const QString &copied, const QString &body) const { return expandLinkLabels(copied, body); }
     Q_INVOKABLE QString linkify(const QString &text, const QString &color) const;
     // Selecting messages (Ctrl/Shift+click, Ctrl+A) and copying them as a
     // readable transcript (Ctrl+C).
@@ -174,6 +175,8 @@ public:
     Q_INVOKABLE void toggleMessageSelected(qint64 messageId) { m_messagesModel.toggleSelected(messageId); }
     Q_INVOKABLE void selectMessageRange(qint64 anchorId, qint64 messageId) { m_messagesModel.selectRange(anchorId, messageId); }
     Q_INVOKABLE void selectAllMessages() { m_messagesModel.selectAll(); }
+    // Original text of the message at a row of the conversation (row 0 = newest).
+    Q_INVOKABLE QString messageBodyAt(int row) const { return m_messagesModel.data(m_messagesModel.index(row), MessageListModel::BodyRole).toString(); }
     Q_INVOKABLE void clearMessageSelection() { m_messagesModel.clearSelection(); }
     Q_INVOKABLE void copySelectedMessages();
     Q_INVOKABLE QString draftForThread(const QString &threadKey) const;

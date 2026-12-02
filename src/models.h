@@ -60,6 +60,9 @@ QString withEmojiPresentation(const QString &text);
 // (link icon + "host/path…", like Slack). Returns an empty string when the
 // text has no links, so plain messages stay plain text.
 QString linkifyMessage(const QString &text, const QString &linkColor, const QString &iconSource);
+// Text copied out of a linkified message: link icons dropped and every
+// complete short link label replaced by its full address from body.
+QString expandLinkLabels(const QString &copiedText, const QString &body);
 // "https://www.kappahl.com/sv-se/barn/x?utm=…" → "kappahl.com/sv-se/barn/x"
 QString shortLinkLabel(const QString &url, int maxChars = 42);
 

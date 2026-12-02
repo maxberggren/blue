@@ -28,6 +28,17 @@ Item {
 
         Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
+        // The whole box (icon and padding too) is the text field: text cursor,
+        // and a click anywhere puts the caret in it.
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.IBeamCursor
+            onPressed: function(mouse) {
+                input.forceActiveFocus()
+                mouse.accepted = false
+            }
+        }
+
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 10

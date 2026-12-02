@@ -29,6 +29,8 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
+#include <QWindow>
+#include <QLocalSocket>
 
 #include <unistd.h>
 #include <QTimer>
@@ -38,6 +40,22 @@
 #include <cstring>
 
 namespace {
+
+// Hyprland only focuses another app's window on request; ask it directly
+// (same as `hyprctl dispatch focuswindow pid:N`, without needing hyprctl).
+void hyprlandFocusPid(qint64 pid) {
+    const QString sig = qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE");
+    const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (sig.isEmpty() || runtime.isEmpty() || pid <= 0)
+        return;
+    QLocalSocket sock;
+    sock.connectToServer(runtime + "/hypr/" + sig + "/.socket.sock");
+    if (!sock.waitForConnected(500))
+        return;
+    sock.write(QStringLiteral("dispatch focuswindow pid:%1").arg(pid).toUtf8());
+    sock.waitForBytesWritten(500);
+    sock.waitForReadyRead(500);
+}
 
 void usage(FILE *out) {
     std::fputs(
@@ -982,9 +1000,26 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    const bool demo = hasFlag(argc, argv, "--demo");
+
+    // One window only: if Blue is already running, bring it forward and exit
+    // (before this process starts its own Bluetooth connection).
+    if (!demo) {
+        QCoreApplication probe(argc, argv);
+        probe.setApplicationName("blue");
+        QJsonObject req{{"op", "activate"}};
+        const QString token = qEnvironmentVariable("XDG_ACTIVATION_TOKEN");
+        if (!token.isEmpty())
+            req["activationToken"] = token;
+        if (const auto reply = blue::ipcRequest(req, 2000); reply && reply->value("ok").toBool()) {
+            hyprlandFocusPid(reply->value("pid").toInteger());
+            return 0;
+        }
+    }
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.2.9");
+    app.setApplicationVersion("0.2.10");
     // The Wayland app_id must match the installed .desktop file for the dock icon.
     app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
                                ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue-messages"));
@@ -996,7 +1031,6 @@ int main(int argc, char *argv[]) {
     app.installTranslator(&translator);
 
     Theme theme;
-    const bool demo = hasFlag(argc, argv, "--demo");
     QTemporaryDir demoDir;
     blue::Backend backend(demo ? demoDir.filePath("demo.db") : QString());
     if (demo)
@@ -1024,6 +1058,19 @@ int main(int argc, char *argv[]) {
                                                        Q_ARG(QVariant, key),
                                                        Q_ARG(QVariant, body));
                          });
+        if (auto *window = qobject_cast<QWindow *>(rootObj)) {
+            QObject::connect(&ipcServer, &blue::IpcServer::activateRequested, window,
+                             [window](const QString &token) {
+                                 // Qt's Wayland backend uses this token for the next
+                                 // activation request (xdg-activation).
+                                 if (!token.isEmpty())
+                                     qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
+                                 if (window->visibility() == QWindow::Minimized || !window->isVisible())
+                                     window->showNormal();
+                                 window->raise();
+                                 window->requestActivate();
+                             });
+        }
         ipcServer.start();
     }
 

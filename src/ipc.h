@@ -56,6 +56,9 @@ public:
 
 signals:
     void draftRequested(const QString &threadKey, const QString &body);
+    // Another launch of the app asked this window to come to the front.
+    // activationToken is the launcher's xdg-activation token, if it had one.
+    void activateRequested(const QString &activationToken);
 
 private:
     void onNewConnection();

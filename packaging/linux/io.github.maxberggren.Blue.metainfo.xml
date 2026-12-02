@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.10" date="2026-12-02">
+      <description><p>Only one Blue window: starting it again brings the open window to the front.</p></description>
+    </release>
     <release version="0.2.9" date="2026-12-02">
       <description><p>The message box is ready to type in when Blue starts.</p></description>
     </release>

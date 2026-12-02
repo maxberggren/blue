@@ -1,4 +1,6 @@
 #include "ipc.h"
+
+#include <QCoreApplication>
 #include "platform.h"
 #include "backend.h"
 #include "protocol.h"
@@ -266,6 +268,12 @@ void IpcServer::handleRequest(QLocalSocket *sock, const QJsonObject &req) {
     }
 
     const QString op = req.value(QStringLiteral("op")).toString();
+
+    if (op == QStringLiteral("activate")) {
+        emit activateRequested(req.value(QStringLiteral("activationToken")).toString());
+        sendReply(sock, {{"ok", true}, {"pid", qint64(QCoreApplication::applicationPid())}});
+        return;
+    }
 
     if (op == QStringLiteral("status")) {
         QJsonObject o;

@@ -55,6 +55,13 @@ ApplicationWindow {
         backend.syncContacts()
     }
 
+    // Start ready to type: focus the message box once the window is up
+    // (not when the setup sheet is showing or there's no conversation yet).
+    Component.onCompleted: Qt.callLater(function() {
+        if (backend.activeThreadKey.length > 0 && !win.setupVisible && !win.newChatVisible)
+            composer.forceActiveFocus()
+    })
+
     function applyDraft(threadKey, body) {
         if (threadKey && threadKey.length > 0)
             backend.selectThread(threadKey)

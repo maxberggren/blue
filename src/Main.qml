@@ -27,9 +27,12 @@ ApplicationWindow {
     property bool atBottom: true
 
     readonly property bool typingFocused: searchField.inputActiveFocus || composer.activeFocus ||
-                                          rosterField.activeFocus || titleEdit.activeFocus || setupVisible || newChatVisible
+                                          rosterField.activeFocus || titleEdit.activeFocus || sidebarRenameKey.length > 0 ||
+                                          setupVisible || newChatVisible
     readonly property bool narrow: rootFocus.width < 760
     property bool zoomBadgeVisible: false
+    // Conversation being renamed in place in the sidebar ("" = none).
+    property string sidebarRenameKey: ""
 
     Timer {
         id: zoomBadgeTimer
@@ -136,7 +139,8 @@ ApplicationWindow {
         sequence: "Escape"
         context: Qt.ApplicationShortcut
         onActivated: {
-            if (titleEdit.editing) titleEdit.cancel()
+            if (win.sidebarRenameKey.length > 0) win.sidebarRenameKey = ""
+            else if (titleEdit.editing) titleEdit.cancel()
             else if (avatarCropLoader.item && avatarCropLoader.item.open) avatarCropLoader.item.open = false
             else if (win.confirmDeleteKey.length > 0) win.confirmDeleteKey = ""
             else if (win.helpVisible) win.helpVisible = false
@@ -340,6 +344,21 @@ ApplicationWindow {
         id: threadMenu
         objectName: "threadMenu"
         parent: rootFocus
+        // Rename… starts after the menu has closed: closing hands keyboard focus
+        // back, which would otherwise end the edit straight away.
+        property string pendingRenameKey: ""
+        onClosed: {
+            const k = pendingRenameKey
+            pendingRenameKey = ""
+            if (k.length === 0)
+                return
+            if (!sidebar.effectiveCollapsed) {
+                win.sidebarRenameKey = k
+            } else {
+                backend.selectThread(k)
+                Qt.callLater(titleEdit.begin)
+            }
+        }
         property string targetKey: ""
         property string targetTitle: ""
         property var nameChoices: []
@@ -462,10 +481,8 @@ ApplicationWindow {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                        const k = threadMenu.targetKey
+                        threadMenu.pendingRenameKey = threadMenu.targetKey
                         threadMenu.close()
-                        backend.selectThread(k)
-                        Qt.callLater(titleEdit.begin)
                     }
                 }
             }
@@ -1025,6 +1042,7 @@ ApplicationWindow {
                                 required property string initials
 
                                 readonly property bool selected: backend.activeThreadKey === threadKey
+                                readonly property bool renaming: win.sidebarRenameKey === threadKey
                                 width: threadList.width
                                 height: 64
 
@@ -1118,11 +1136,77 @@ ApplicationWindow {
 
                                             Label {
                                                 Layout.fillWidth: true
+                                                visible: !threadRow.renaming
                                                 text: title
                                                 elide: Text.ElideRight
                                                 font.pixelSize: 13
                                                 font.weight: unreadCount > 0 ? Font.Bold : Font.Medium
                                                 color: theme.textPrimary
+                                            }
+
+                                            // In-place rename (right-click > Rename…)
+                                            Loader {
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: 22
+                                                visible: threadRow.renaming
+                                                active: threadRow.renaming
+                                                sourceComponent: Rectangle {
+                                                    radius: theme.smallRadius
+                                                    color: theme.surface
+                                                    border.color: theme.accent
+                                                    border.width: 1
+
+                                                    Label {
+                                                        anchors.fill: rowEdit
+                                                        verticalAlignment: Text.AlignVCenter
+                                                        visible: rowEdit.text.length === 0
+                                                        text: rowEdit.phoneName
+                                                        font: rowEdit.font
+                                                        elide: Text.ElideRight
+                                                        color: theme.textMuted
+                                                    }
+
+                                                    TextInput {
+                                                        id: rowEdit
+                                                        property string phoneName: backend.phoneNameForThread(threadRow.threadKey)
+                                                        property bool done: false
+                                                        function finish(save) {
+                                                            if (done)
+                                                                return
+                                                            done = true
+                                                            // Esc clears the rename first; the focus loss that
+                                                            // follows must not save.
+                                                            if (win.sidebarRenameKey !== threadRow.threadKey)
+                                                                save = false
+                                                            const key = threadRow.threadKey
+                                                            const name = text
+                                                            win.sidebarRenameKey = ""
+                                                            if (save)
+                                                                backend.renameThread(key, name)
+                                                            rootFocus.forceActiveFocus()
+                                                        }
+                                                        anchors.fill: parent
+                                                        anchors.leftMargin: 5
+                                                        anchors.rightMargin: 5
+                                                        verticalAlignment: TextInput.AlignVCenter
+                                                        clip: true
+                                                        font.family: theme.fontFamily
+                                                        font.pixelSize: 13
+                                                        font.weight: Font.Medium
+                                                        color: theme.textPrimary
+                                                        selectionColor: theme.accent
+                                                        selectedTextColor: theme.accentForeground
+                                                        selectByMouse: true
+                                                        Component.onCompleted: {
+                                                            text = threadRow.title
+                                                            selectAll()
+                                                            forceActiveFocus()
+                                                        }
+                                                        onAccepted: finish(true)
+                                                        onActiveFocusChanged: if (!activeFocus) finish(true)
+                                                        Keys.onEscapePressed: finish(false)
+                                                    }
+                                                }
                                             }
 
                                             Label {
@@ -1170,6 +1254,7 @@ ApplicationWindow {
 
                                     MouseArea {
                                         id: rowMouse
+                                        enabled: !threadRow.renaming
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton

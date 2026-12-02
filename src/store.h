@@ -64,6 +64,8 @@ public:
     bool open(const QString &dbPath, QString *errorOut = nullptr);
     void close();
     bool isOpen() const { return m_db != nullptr; }
+    // Non-empty when open() had to recover from a corrupt DB / WAL / sync backup.
+    QString recoveryNotice() const { return m_recoveryNotice; }
 
     QString meta(const QString &key, const QString &defaultValue = {}) const;
     bool setMeta(const QString &key, const QString &value);
@@ -139,6 +141,7 @@ public:
     int totalUnreadCount() const;
 
 private:
+    bool openAndInit(const QString &dbPath, QString *errorOut = nullptr);
     bool exec(const char *sql, QString *errorOut = nullptr);
     void mergeDuplicateDirectThreads();
     QString canonicalKeyForContact(const StoredContact &contact) const;
@@ -146,6 +149,7 @@ private:
     static QString makeDedupeKey(const QString &senderNormalized, qint64 timestampMs, const QString &body);
 
     sqlite3 *m_db = nullptr;
+    QString m_recoveryNotice;
 };
 
 } // namespace blue

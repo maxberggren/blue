@@ -33,6 +33,8 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     if (!m_store.open(resolvedDb, &dbErr))
         setNotice(tr("Could not open local database: %1").arg(dbErr), 0);
     else {
+        if (!m_store.recoveryNotice().isEmpty())
+            setNotice(m_store.recoveryNotice(), 0);
         // Apply the current contact-name rules to existing conversations.
         m_store.learnContactNamesFromStoredReactions();
         m_store.reconcileDirectThreads();

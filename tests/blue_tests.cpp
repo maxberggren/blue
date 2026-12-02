@@ -301,6 +301,60 @@ private slots:
         QCOMPARE(store.listThreads().size(), 1);
     }
 
+    void storeRecoversFromCorruptDbAndSyncBackups() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString dbPath = dir.filePath("blue.db");
+
+        // 1. Create a healthy DB with one message and close cleanly (flushes WAL).
+        {
+            blue::Store s;
+            QVERIFY(s.open(dbPath));
+            QVERIFY(s.recoveryNotice().isEmpty());
+            const QString key = s.resolveDirectThreadKey("+46705550142");
+            QVERIFY(s.recordIncomingMessage(key, "Maja", false, {"+46705550142"},
+                                            "+46705550142", "Maja", "Saved before sync",
+                                            1700000001000, true, "h1"));
+        }
+
+        // Copy healthy DB as a Syncthing conflict backup, then corrupt blue.db.
+        const QString conflictPath = dir.filePath("blue.sync-conflict-20261202-190000-ABC1234.db");
+        QVERIFY(QFile::copy(dbPath, conflictPath));
+        {
+            QFile corrupt(dbPath);
+            QVERIFY(corrupt.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            corrupt.write("not a valid sqlite database at all");
+        }
+
+        // Opening recovers from the Syncthing conflict copy and sets a heads-up notice.
+        {
+            blue::Store s;
+            QVERIFY(s.open(dbPath));
+            QVERIFY(!s.recoveryNotice().isEmpty());
+            QVERIFY(s.recoveryNotice().contains("sync-conflict"));
+            const auto threads = s.listThreads();
+            QCOMPARE(threads.size(), 1);
+            const auto msgs = s.listMessages(threads.first().threadKey);
+            QCOMPARE(msgs.size(), 1);
+            QCOMPARE(msgs.first().body, QString("Saved before sync"));
+        }
+
+        // 2. Completely corrupt DB with no valid backup starts fresh and warns.
+        QFile::remove(conflictPath);
+        {
+            QFile corrupt(dbPath);
+            QVERIFY(corrupt.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            corrupt.write("totally broken bytes");
+        }
+        {
+            blue::Store s;
+            QVERIFY(s.open(dbPath));
+            QVERIFY(!s.recoveryNotice().isEmpty());
+            QVERIFY(s.recoveryNotice().contains("fresh"));
+            QCOMPARE(s.listThreads().size(), 0);
+        }
+    }
+
     void storeRemembersLocalNamesOverPhoneNames() {
         QTemporaryDir dir;
         blue::Store store;

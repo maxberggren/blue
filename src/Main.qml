@@ -2602,7 +2602,7 @@ ApplicationWindow {
         Rectangle {
             id: noticeToast
             readonly property bool shown: backend.noticeText.length > 0
-            property string lastText: ""
+            property string lastText: backend.noticeText
             Connections {
                 target: backend
                 function onNoticeTextChanged() { if (backend.noticeText.length > 0) noticeToast.lastText = backend.noticeText }

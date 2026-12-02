@@ -1,12 +1,14 @@
 #include "store.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <algorithm>
 #include <sqlite3.h>
 
 namespace blue {
@@ -43,20 +45,95 @@ void bindText(sqlite3_stmt *stmt, int idx, const QString &s) {
     sqlite3_bind_text(stmt, idx, utf8.constData(), utf8.size(), SQLITE_TRANSIENT);
 }
 
+bool passesQuickCheck(sqlite3 *db) {
+    if (!db)
+        return false;
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db, "PRAGMA quick_check;", -1, &stmt, nullptr) != SQLITE_OK)
+        return false;
+    bool ok = false;
+    if (sqlite3_step(stmt) == SQLITE_ROW)
+        ok = (colText(stmt, 0).compare(QStringLiteral("ok"), Qt::CaseInsensitive) == 0);
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+bool isHealthyBlueDbFile(const QString &candidatePath) {
+    const QFileInfo fi(candidatePath);
+    if (!fi.exists() || !fi.isFile() || fi.size() < 4096)
+        return false;
+    sqlite3 *probe = nullptr;
+    const QByteArray bytes = candidatePath.toUtf8();
+    if (sqlite3_open_v2(bytes.constData(), &probe, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
+        if (probe)
+            sqlite3_close(probe);
+        return false;
+    }
+    bool healthy = passesQuickCheck(probe);
+    if (healthy) {
+        sqlite3_stmt *stmt = nullptr;
+        if (sqlite3_prepare_v2(probe,
+                               "SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages' LIMIT 1;",
+                               -1, &stmt, nullptr) == SQLITE_OK) {
+            healthy = (sqlite3_step(stmt) == SQLITE_ROW);
+            sqlite3_finalize(stmt);
+        } else {
+            healthy = false;
+        }
+    }
+    sqlite3_close(probe);
+    return healthy;
+}
+
+QList<QFileInfo> findRecoveryCandidates(const QFileInfo &dbInfo) {
+    QList<QFileInfo> candidates;
+    const QString fileName = dbInfo.fileName();       // e.g. blue.db
+    const QString baseName = dbInfo.completeBaseName(); // e.g. blue
+    const QString suffix = dbInfo.suffix();           // e.g. db
+
+    // 1. Syncthing conflict copies in the same directory:
+    //    blue.sync-conflict-YYYYMMDD-HHMMSS-XXXXXXX.db or blue.db.sync-conflict-...
+    QStringList conflictFilters;
+    conflictFilters << (baseName + QStringLiteral(".sync-conflict-*.") + suffix)
+                    << (fileName + QStringLiteral(".sync-conflict-*"));
+    candidates.append(dbInfo.dir().entryInfoList(conflictFilters, QDir::Files));
+
+    // 2. Syncthing Simple File Versioning backups in .stversions/:
+    //    blue~YYYYMMDD-HHMMSS.db or blue.db~YYYYMMDD-HHMMSS
+    const QDir stVersions(dbInfo.dir().filePath(QStringLiteral(".stversions")));
+    if (stVersions.exists()) {
+        QStringList versionFilters;
+        versionFilters << (baseName + QStringLiteral("~*.") + suffix)
+                       << (fileName + QStringLiteral("~*"));
+        candidates.append(stVersions.entryInfoList(versionFilters, QDir::Files));
+    }
+
+    // Newest modified first; if equal, prefer the larger file.
+    std::sort(candidates.begin(), candidates.end(), [](const QFileInfo &a, const QFileInfo &b) {
+        if (a.lastModified() != b.lastModified())
+            return a.lastModified() > b.lastModified();
+        return a.size() > b.size();
+    });
+    return candidates;
+}
+
 } // namespace
 
 Store::~Store() {
     close();
 }
 
-bool Store::open(const QString &dbPath, QString *errorOut) {
+bool Store::openAndInit(const QString &dbPath, QString *errorOut) {
     close();
     const QFileInfo fi(dbPath);
-    if (!fi.dir().exists())
-        fi.dir().mkpath(".");
-    QFile::setPermissions(fi.dir().absolutePath(),
-                          QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    if (dbPath != QStringLiteral(":memory:")) {
+        if (!fi.dir().exists())
+            fi.dir().mkpath(".");
+        QFile::setPermissions(fi.dir().absolutePath(),
+                              QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
 
+    const bool existedNonEmpty = (dbPath != QStringLiteral(":memory:")) && fi.exists() && fi.size() > 0;
     const QByteArray pathBytes = dbPath.toUtf8();
     if (sqlite3_open(pathBytes.constData(), &m_db) != SQLITE_OK) {
         if (errorOut)
@@ -65,8 +142,16 @@ bool Store::open(const QString &dbPath, QString *errorOut) {
         return false;
     }
 
-    QFile::setPermissions(dbPath, QFile::ReadOwner | QFile::WriteOwner);
+    if (dbPath != QStringLiteral(":memory:"))
+        QFile::setPermissions(dbPath, QFile::ReadOwner | QFile::WriteOwner);
     sqlite3_busy_timeout(m_db, 5000);
+
+    if (existedNonEmpty && !passesQuickCheck(m_db)) {
+        if (errorOut)
+            *errorOut = QStringLiteral("SQLite integrity check failed.");
+        close();
+        return false;
+    }
 
     const char *schema = R"SQL(
         PRAGMA journal_mode = WAL;
@@ -155,8 +240,82 @@ bool Store::open(const QString &dbPath, QString *errorOut) {
     return true;
 }
 
+bool Store::open(const QString &dbPath, QString *errorOut) {
+    m_recoveryNotice.clear();
+    QString firstErr;
+    if (openAndInit(dbPath, &firstErr))
+        return true;
+
+    if (dbPath == QStringLiteral(":memory:")) {
+        if (errorOut)
+            *errorOut = firstErr;
+        return false;
+    }
+
+    // Something went wrong opening or verifying the database (e.g. a mid-write
+    // Syncthing conflict or mismatched WAL). Save the damaged files aside first
+    // so nothing is ever silently lost.
+    const QFileInfo dbInfo(dbPath);
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"));
+    QString corruptBase = dbPath + QStringLiteral(".corrupt-") + stamp;
+    for (int n = 1; QFile::exists(corruptBase); ++n)
+        corruptBase = dbPath + QStringLiteral(".corrupt-") + stamp + QStringLiteral("-%1").arg(n);
+    const QString corruptName = QFileInfo(corruptBase).fileName();
+    const bool hadWal = QFile::exists(dbPath + QStringLiteral("-wal"));
+
+    if (QFile::exists(dbPath) && !QFile::rename(dbPath, corruptBase))
+        QFile::remove(dbPath);
+    if (hadWal && !QFile::rename(dbPath + QStringLiteral("-wal"), corruptBase + QStringLiteral("-wal")))
+        QFile::remove(dbPath + QStringLiteral("-wal"));
+    if (QFile::exists(dbPath + QStringLiteral("-shm")) &&
+        !QFile::rename(dbPath + QStringLiteral("-shm"), corruptBase + QStringLiteral("-shm"))) {
+        QFile::remove(dbPath + QStringLiteral("-shm"));
+    }
+
+    // 1. Try the main DB without its mismatched WAL/SHM sidecars.
+    if (hadWal && QFile::exists(corruptBase) && QFile::copy(corruptBase, dbPath)) {
+        if (openAndInit(dbPath, nullptr)) {
+            m_recoveryNotice = QStringLiteral(
+                "Had a problem with the database sync journal and recovered cleanly (original saved as %1).")
+                .arg(corruptName);
+            return true;
+        }
+        QFile::remove(dbPath);
+        QFile::remove(dbPath + QStringLiteral("-wal"));
+        QFile::remove(dbPath + QStringLiteral("-shm"));
+    }
+
+    // 2. Otherwise pick the newest healthy Syncthing conflict copy or versioned backup.
+    const QList<QFileInfo> candidates = findRecoveryCandidates(dbInfo);
+    for (const QFileInfo &cand : candidates) {
+        if (!isHealthyBlueDbFile(cand.absoluteFilePath()))
+            continue;
+        if (QFile::copy(cand.absoluteFilePath(), dbPath) && openAndInit(dbPath, nullptr)) {
+            m_recoveryNotice = QStringLiteral(
+                "Database was damaged — recovered from %1 (damaged copy saved as %2).")
+                .arg(cand.fileName(), corruptName);
+            return true;
+        }
+        QFile::remove(dbPath);
+        QFile::remove(dbPath + QStringLiteral("-wal"));
+        QFile::remove(dbPath + QStringLiteral("-shm"));
+    }
+
+    // 3. Last resort: start a clean database so the app still opens.
+    if (openAndInit(dbPath, errorOut)) {
+        m_recoveryNotice = QStringLiteral(
+            "Database was damaged and could not be repaired — started a fresh one (damaged copy saved as %1).")
+            .arg(corruptName);
+        return true;
+    }
+    return false;
+}
+
 void Store::close() {
     if (m_db) {
+        // Flush WAL into the main DB on clean exit so file-sync tools (Syncthing)
+        // see a single self-contained blue.db.
+        sqlite3_wal_checkpoint_v2(m_db, nullptr, SQLITE_CHECKPOINT_TRUNCATE, nullptr, nullptr);
         sqlite3_close(m_db);
         m_db = nullptr;
     }

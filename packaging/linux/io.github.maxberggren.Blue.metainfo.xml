@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.19" date="2026-12-02">
+      <description><p>More reliable Bluetooth reconnects when returning to range, iMessage-style large emoji-only messages, clean SQLite WAL flushing with automatic recovery from sync/database corruption, and Syncthing multi-computer sync guidance.</p></description>
+    </release>
     <release version="0.2.18" date="2026-12-02">
       <description><p>Only text is selectable: drag across messages and copy a readable transcript with names and times. Builds again with older Qt versions.</p></description>
     </release>

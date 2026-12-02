@@ -29,6 +29,8 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
+
+#include <unistd.h>
 #include <QTimer>
 #include <QUuid>
 #include <algorithm>
@@ -411,16 +413,32 @@ int cmdDoctor(int argc, char **argv) {
         return failing == 0 ? 0 : 1;
     }
 
-    std::printf("Blue doctor — %s%s\n\n", pf::hostDistroName().toUtf8().constData(),
-                pf::inFlatpak() ? " (Flatpak)" : "");
+    // Colour only on a terminal, and never when NO_COLOR is set (no-color.org).
+    const bool color = isatty(STDOUT_FILENO) && qEnvironmentVariableIsEmpty("NO_COLOR")
+                       && qgetenv("TERM") != "dumb";
+    auto sgr = [color](const char *code) { return color ? code : ""; };
+    const char *reset = sgr("\033[0m"), *bold = sgr("\033[1m"), *dim = sgr("\033[2m");
+    const char *green = sgr("\033[1;32m"), *yellow = sgr("\033[1;33m"), *red = sgr("\033[1;31m");
+    const char *cyan = sgr("\033[36m"), *blue = sgr("\033[1;34m");
+
+    std::printf("%sBlue doctor%s %s— %s%s%s\n\n", blue, reset, dim, pf::hostDistroName().toUtf8().constData(),
+                pf::inFlatpak() ? " (Flatpak)" : "", reset);
     for (const auto &c : checks) {
         const char *mark = c.ok ? (c.warning ? "!" : "\u2713") : (c.warning ? "?" : "\u2717");
-        std::printf("  %s %-46s %s\n", mark, c.title.toUtf8().constData(), c.detail.toUtf8().constData());
+        const char *tone = c.ok ? (c.warning ? yellow : green) : (c.warning ? yellow : red);
+        std::printf("  %s%s%s %s%-46s%s %s%s%s\n", tone, mark, reset,
+                    bold, c.title.toUtf8().constData(), reset,
+                    c.ok && !c.warning ? dim : tone, c.detail.toUtf8().constData(), reset);
         if (!c.fix.isEmpty())
-            std::printf("      fix: %s\n", c.fix.toUtf8().constData());
+            std::printf("      %sfix:%s %s%s%s\n", bold, reset, cyan, c.fix.toUtf8().constData(), reset);
     }
-    std::printf("\n%s\n", failing == 0 ? "Everything looks good."
-                                         : "Run the fix commands above, then run `blue doctor` again.");
+    const bool warnings = std::any_of(checks.begin(), checks.end(),
+                                      [](const pf::SystemCheck &c) { return c.ok && c.warning; });
+    if (failing == 0)
+        std::printf("\n%s%s%s\n", green, warnings ? "Everything is set up (see the note above)." : "Everything looks good.", reset);
+    else
+        std::printf("\n%s%d problem%s.%s Run the fix commands above, then run %sblue doctor%s again.\n",
+                    red, failing, failing == 1 ? "" : "s", reset, bold, reset);
     return failing == 0 ? 0 : 1;
 }
 
@@ -944,7 +962,7 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.2.1");
+    app.setApplicationVersion("0.2.2");
     // The Wayland app_id must match the installed .desktop file for the dock icon.
     app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
                                ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue"));

@@ -183,15 +183,14 @@ main() {
         $BLUE_CMD doctor || true
     fi
 
+    printf '\n\033[1;32mBlue is installed.\033[0m \033[1mTo pair your iPhone:\033[0m\n'
     cat <<EOF
-
-Blue is installed. To pair your iPhone:
   1. Open Blue from your app launcher, press S, click Scan and pick your iPhone.
   2. On the iPhone: Settings > Bluetooth > (i) next to this computer >
      turn on Show Notifications and Sync Contacts.
 EOF
-    [ "${FRESH_FLATPAK:-0}" = 1 ] && echo "Flatpak was just installed: log out and back in if Blue isn't in your launcher yet."
-    echo "Run this command again any time to update."
+    [ "${FRESH_FLATPAK:-0}" = 1 ] && warn "Flatpak was just installed: log out and back in if Blue isn't in your launcher yet."
+    printf '\033[2mRun this command again any time to update.\033[0m\n'
 }
 
 main "$@"

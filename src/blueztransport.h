@@ -118,6 +118,7 @@ private:
     void scheduleDeviceListRebuild();
     void rebuildDeviceList();
     void ensureProfiles();
+    void handleClassicConnectionChanged(bool connected);
     void attemptClassicReconnect();
     void openMapSession();
     void closeMapSession();
@@ -200,6 +201,7 @@ private:
     bool m_ancsDataSubscribed = false;
     bool m_ancsWriteInFlight = false;
     bool m_leConnected = false;
+    bool m_hasBredrBearer = false;
     bool m_leDialAttempted = false;
     bool m_leDialInFlight = false;
     bool m_classicDialInFlight = false;

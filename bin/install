@@ -14,7 +14,7 @@ install_build_deps
 if [ "$DISTRO_FAMILY" = arch ]; then
     "$ROOT/bin/build"
     # The package used to be called `blue` (also an unrelated AUR package).
-    if pacman -Qi blue 2>/dev/null | grep -q 'iPhone over Bluetooth'; then
+    if pacman -Qi blue 2>/dev/null | grep -qE 'iPhone.*over Bluetooth|iMessage, SMS'; then
         sudo pacman -R --noconfirm blue
     fi
     cd "$ROOT/pkgbuild"

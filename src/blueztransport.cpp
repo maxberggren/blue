@@ -383,9 +383,14 @@ void BluezTransport::parseManagedObjects(const DBusManagedObjectMap &objects) {
             else if (uuid == kAncsDataUuid)
                 m_ancsDataPath = path;
         }
+        m_hasBredrBearer = false;
         m_status.classicConnected = m_deviceByPath.value(targetPath).connected;
         if (objects.contains(QDBusObjectPath(targetPath))) {
             const auto &targetIfaces = objects.value(QDBusObjectPath(targetPath));
+            if (targetIfaces.contains("org.bluez.Bearer.BREDR1")) {
+                m_hasBredrBearer = true;
+                m_status.classicConnected = targetIfaces.value("org.bluez.Bearer.BREDR1").value("Connected").toBool();
+            }
             if (targetIfaces.contains("org.bluez.Bearer.LE1"))
                 m_leConnected = targetIfaces.value("org.bluez.Bearer.LE1").value("Connected").toBool();
         }
@@ -393,6 +398,7 @@ void BluezTransport::parseManagedObjects(const DBusManagedObjectMap &objects) {
         if (targetInfo.hasName && !targetInfo.name.isEmpty())
             m_status.targetName = targetInfo.name;
     } else {
+        m_hasBredrBearer = false;
         m_status.classicConnected = false;
         m_leConnected = false;
     }
@@ -402,8 +408,15 @@ void BluezTransport::parseManagedObjects(const DBusManagedObjectMap &objects) {
     updateDiagnostic();
     emit statusChanged();
 
-    if (m_started)
+    if (m_started) {
         ensureProfiles();
+        // Keep ANCS BLE solicitation advertising while waiting for a paired iPhone
+        // to return to range so iOS wakes up and reconnects automatically.
+        if (!m_status.classicConnected && !targetPath.isEmpty() &&
+            m_deviceByPath.value(targetPath).paired && !m_status.ancsConnected) {
+            registerAncsAdvertisement();
+        }
+    }
 }
 
 void BluezTransport::scheduleDeviceListRebuild() {
@@ -453,6 +466,7 @@ void BluezTransport::setTargetDevice(const QString &address, const QString &name
     m_ancsNotifSubscribed = false;
     m_ancsDataSubscribed = false;
     m_leConnected = false;
+    m_hasBredrBearer = false;
     m_leDialAttempted = false;
     m_status.ancsConnected = false;
     m_initialContactsSynced = false;
@@ -483,8 +497,10 @@ void BluezTransport::setTargetDevice(const QString &address, const QString &name
 void BluezTransport::clearTargetDevice() {
     closeMapSession();
     closePbapSession();
+    unregisterAncsAdvertisement();
     m_status.targetAddress.clear();
     m_status.targetName.clear();
+    m_hasBredrBearer = false;
     m_status.classicConnected = false;
     m_status.mapRefusedBusy = false;
     m_status.ancsConnected = false;
@@ -672,6 +688,11 @@ void BluezTransport::attemptClassicReconnect() {
     if (targetPath.isEmpty() || !m_deviceByPath.value(targetPath).paired)
         return;
 
+    // Keep ANCS BLE solicitation advertising while disconnected so iOS spots us
+    // immediately when walking back into range and triggers a fast reconnect.
+    if (!m_status.ancsConnected)
+        registerAncsAdvertisement();
+
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     if (nowMs < m_nextClassicDialMs)
         return;
@@ -683,9 +704,13 @@ void BluezTransport::attemptClassicReconnect() {
          << QVariant::fromValue(QDBusVariant(QStringLiteral("bredr")));
     sys.asyncCall(pref);
 
-    QDBusMessage call = QDBusMessage::createMethodCall(kBluezService, targetPath, "org.bluez.Device1", "Connect");
+    // Prefer Bearer.BREDR1.Connect() on BlueZ 5.79+ so we dial Classic directly
+    // without interfering with an active LE/ANCS link.
+    const QString connectIface = m_hasBredrBearer ? QStringLiteral("org.bluez.Bearer.BREDR1")
+                                                  : QStringLiteral("org.bluez.Device1");
+    QDBusMessage call = QDBusMessage::createMethodCall(kBluezService, targetPath, connectIface, "Connect");
     auto *watcher = new QDBusPendingCallWatcher(sys.asyncCall(call, 15000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher] {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, connectIface] {
         watcher->deleteLater();
         m_classicDialInFlight = false;
         QDBusPendingReply<> reply = *watcher;
@@ -697,25 +722,53 @@ void BluezTransport::attemptClassicReconnect() {
                               errMsg.contains(QStringLiteral("busy"), Qt::CaseInsensitive);
             if (busy && !m_status.classicConnected) {
                 // BlueZ's BR/EDR state machine can wedge in InProgress after walking out of range;
-                // a clean Disconnect() resets it so the next Connect() succeeds immediately.
+                // a clean Disconnect() on the BR/EDR bearer resets it without dropping LE/ANCS.
                 const QString path = devicePathForAddress(m_status.targetAddress);
                 if (!path.isEmpty()) {
-                    QDBusMessage disc = QDBusMessage::createMethodCall(kBluezService, path, "org.bluez.Device1", "Disconnect");
+                    QDBusMessage disc = QDBusMessage::createMethodCall(kBluezService, path, connectIface, "Disconnect");
                     QDBusConnection::systemBus().asyncCall(disc);
                 }
                 m_nextClassicDialMs = QDateTime::currentMSecsSinceEpoch() + 2500;
                 m_classicBackoffMs = 5000;
                 return;
             }
-            // Exponential backoff (5s -> 10s -> 20s -> 40s -> 60s) avoids flapping while away.
+            // Exponential backoff (5s -> 10s -> 20s -> 30s) avoids flapping while away
+            // while still reconnecting promptly once back in range.
             m_nextClassicDialMs = QDateTime::currentMSecsSinceEpoch() + m_classicBackoffMs;
-            m_classicBackoffMs = qMin(m_classicBackoffMs * 2, 60000);
+            m_classicBackoffMs = qMin(m_classicBackoffMs * 2, 30000);
             return;
         }
         m_classicBackoffMs = 5000;
         m_nextClassicDialMs = 0;
         refreshDevices();
     });
+}
+
+void BluezTransport::handleClassicConnectionChanged(bool connected) {
+    const bool wasConnected = m_status.classicConnected;
+    m_status.classicConnected = connected;
+    if (!connected && wasConnected) {
+        closeMapSession();
+        closePbapSession();
+        m_leDialAttempted = false;
+        m_classicBackoffMs = 5000;
+        m_nextClassicDialMs = QDateTime::currentMSecsSinceEpoch() + 5000;
+        m_reconnectTimer.setInterval(5000);
+        if (m_started && !m_status.targetAddress.isEmpty() && !m_reconnectTimer.isActive())
+            m_reconnectTimer.start();
+        // Keep ANCS BLE solicitation active for paired targets so iOS reconnects
+        // automatically when returning to range.
+        const QString targetPath = devicePathForAddress(m_status.targetAddress);
+        if (m_started && !targetPath.isEmpty() && m_deviceByPath.value(targetPath).paired && !m_status.ancsConnected)
+            registerAncsAdvertisement();
+    } else if (connected && !wasConnected) {
+        m_leDialAttempted = false;
+        m_classicBackoffMs = 5000;
+        m_nextClassicDialMs = 0;
+        ensureProfiles();
+    }
+    updateDiagnostic();
+    emit statusChanged();
 }
 
 void BluezTransport::ensureProfiles() {
@@ -1670,27 +1723,8 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
             emit statusChanged();
         }
 
-        if (info.address == m_status.targetAddress && changed.contains("Connected")) {
-            const bool wasConnected = m_status.classicConnected;
-            m_status.classicConnected = info.connected;
-            if (!info.connected && wasConnected) {
-                closeMapSession();
-                closePbapSession();
-                unregisterAncsAdvertisement();
-                m_leDialAttempted = false;
-                m_classicBackoffMs = 5000;
-                m_nextClassicDialMs = QDateTime::currentMSecsSinceEpoch() + 5000;
-                m_reconnectTimer.setInterval(5000);
-                if (m_started && !m_status.targetAddress.isEmpty() && !m_reconnectTimer.isActive())
-                    m_reconnectTimer.start();
-            } else if (info.connected && !wasConnected) {
-                m_leDialAttempted = false;
-                m_classicBackoffMs = 5000;
-                m_nextClassicDialMs = 0;
-                ensureProfiles();
-            }
-            updateDiagnostic();
-            emit statusChanged();
+        if (info.address == m_status.targetAddress && changed.contains("Connected") && !m_hasBredrBearer) {
+            handleClassicConnectionChanged(info.connected);
         }
         if (info.address == m_status.targetAddress && changed.contains("ServicesResolved") &&
             changed.value("ServicesResolved").toBool()) {
@@ -1699,6 +1733,13 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
         // Ignore high-frequency RSSI/ManufacturerData ticks so the device list never flickers.
         if (listRelevantChanged)
             scheduleDeviceListRebuild();
+        return;
+    }
+
+    if (interface == "org.bluez.Bearer.BREDR1" && senderPath == devicePathForAddress(m_status.targetAddress)) {
+        m_hasBredrBearer = true;
+        if (changed.contains("Connected"))
+            handleClassicConnectionChanged(changed.value("Connected").toBool());
         return;
     }
 

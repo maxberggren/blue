@@ -28,6 +28,8 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QDBusConnection>
+#include <QDBusInterface>
 #include <QSysInfo>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -407,6 +409,14 @@ int cmdRead(int argc, char **argv) {
     return 0;
 }
 
+// The name the iPhone shows for this computer (the Bluetooth adapter's alias).
+static QString bluetoothName() {
+    QDBusInterface adapter(QStringLiteral("org.bluez"), QStringLiteral("/org/bluez/hci0"),
+                           QStringLiteral("org.bluez.Adapter1"), QDBusConnection::systemBus());
+    const QString alias = adapter.isValid() ? adapter.property("Alias").toString() : QString();
+    return alias.isEmpty() ? QSysInfo::machineHostName() : alias;
+}
+
 int cmdDoctor(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     app.setApplicationName("blue");
@@ -432,9 +442,9 @@ int cmdDoctor(int argc, char **argv) {
             } else {
                 groups.warning = true;
                 groups.detail = QStringLiteral("Not connected: group messages land in the sender's direct conversation");
-                groups.fix = QStringLiteral("On the iPhone: Settings > Bluetooth > (i) next to \"%1\" > turn on Show Notifications. "
-                                            "If it's missing or already on, turn Bluetooth off and on on the iPhone.")
-                                 .arg(QSysInfo::machineHostName());
+                groups.fix = QStringLiteral("With Blue open, go to Settings > Bluetooth on the iPhone. A second entry named \"%1\" "
+                                            "appears (the first is the Messages connection). Tap it, pair, and allow notifications.")
+                                 .arg(bluetoothName());
             }
             checks.append(phone);
             phone = groups;
@@ -1056,7 +1066,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     useColorEmojiFont();
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.2.22");
+    app.setApplicationVersion("0.2.23");
     // The Wayland app_id must match the installed .desktop file for the dock icon.
     app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
                                ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue-messages"));

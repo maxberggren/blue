@@ -49,6 +49,13 @@ Then pair your iPhone:
 1. Open Blue from your app launcher, press `S`, click **Scan** and pick your iPhone.
 2. On the iPhone open **Settings → Bluetooth → (i)** next to this computer and turn on
    **Show Notifications** and **Sync Contacts**.
+3. For group chats: with Blue open, look in **Settings → Bluetooth** on the iPhone for a *second*
+   entry with this computer's name. Tap it, pair, and allow notifications. iOS only tells which
+   group a message belongs to in its notifications. Without this step, group messages land in the
+   sender's own conversation.
+
+If the iPhone was removed from the computer's list (or the computer from the iPhone's), just click
+**Connect** in Blue's Setup again; Blue clears the old pairing and pairs fresh.
 
 Something not working? Press `S` in Blue or run `blue-messages doctor`; both show what's missing with
 the command to fix it.

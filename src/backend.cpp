@@ -250,7 +250,7 @@ QString Backend::statusSummary() const {
     if (!st.adapterPowered) return tr("Bluetooth off");
     if (!st.obexAvailable) return tr("OBEX missing");
     if (st.targetAddress.isEmpty()) return tr("No iPhone paired");
-    if (!st.classicConnected) return tr("Disconnected");
+    if (!st.classicConnected) return st.pairingStale ? tr("iPhone forgot this computer") : tr("Disconnected");
     if (st.mapRefusedBusy) return tr("Messages busy on another computer");
     if (!st.mapConnected) return tr("Connecting to Messages…");
     if (st.ancsConnected) return tr("Connected · %1").arg(st.targetName.isEmpty() ? st.targetAddress : st.targetName);

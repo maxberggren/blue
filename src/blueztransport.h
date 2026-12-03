@@ -27,22 +27,22 @@ class AncsAdvertisement : public QObject {
     Q_CLASSINFO("D-Bus Interface", "org.bluez.LEAdvertisement1")
     Q_PROPERTY(QString Type READ type)
     Q_PROPERTY(QStringList SolicitUUIDs READ solicitUuids)
+    Q_PROPERTY(QStringList Includes READ includes)
     Q_PROPERTY(bool Discoverable READ discoverable)
     Q_PROPERTY(quint16 DiscoverableTimeout READ discoverableTimeout)
-    Q_PROPERTY(blue::DBusManufacturerData ManufacturerData READ manufacturerData)
 
 public:
     explicit AncsAdvertisement(QObject *parent = nullptr) : QObject(parent) {}
 
     QString type() const { return QStringLiteral("peripheral"); }
     QStringList solicitUuids() const { return {QStringLiteral("7905f431-b5ce-4e99-a40f-4b1e122d00d0")}; }
+    // The computer's Bluetooth name is what makes it show up as a second entry
+    // in the iPhone's Bluetooth settings. Tapping it there opens the LE link that
+    // carries the iPhone's notifications. Without a name the iPhone lists nothing.
+    // (The 31-byte advertisement only fits the name next to the 128-bit UUID.)
+    QStringList includes() const { return {QStringLiteral("local-name")}; }
     bool discoverable() const { return true; }
-    quint16 discoverableTimeout() const { return 180; }
-    DBusManufacturerData manufacturerData() const {
-        DBusManufacturerData m;
-        m.insert(quint16(0xFFFF), QDBusVariant(QByteArray(1, '\0')));
-        return m;
-    }
+    quint16 discoverableTimeout() const { return 0; } // stays up until ANCS connects
 
 public slots:
     Q_SCRIPTABLE void Release() { emit released(); }
@@ -68,6 +68,7 @@ public:
     void clearTargetDevice() override;
     void refreshDevices() override;
     void setScanning(bool enabled) override;
+    void forgetStalePairing(const QString &address);
     void connectDevice(const QString &address) override;
     void respondToPairing(bool accept) override;
     void syncContacts() override;

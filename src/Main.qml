@@ -1420,7 +1420,7 @@ ApplicationWindow {
                                     }
                                     ToolTip.visible: groupsOff && groupsFix.containsMouse
                                     ToolTip.delay: 400
-                                    ToolTip.text: qsTr("iPhone notifications aren't connected, so group messages land in the sender's own chat. On the iPhone: Settings › Bluetooth › (i) › turn on Show Notifications.")
+                                    ToolTip.text: qsTr("iPhone notifications aren't connected, so group messages land in the sender's own chat. On the iPhone: open Settings › Bluetooth, tap the second entry with this computer's name and allow notifications.")
                                 }
                             }
 

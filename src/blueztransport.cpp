@@ -298,6 +298,11 @@ void BluezTransport::updateDiagnostic() {
                                       .arg(m_status.targetName.isEmpty() ? m_status.targetAddress : m_status.targetName);
             return;
         }
+        if (m_status.pairingStale) {
+            m_status.diagnostic = tr("Your iPhone no longer recognizes this computer (it was probably removed in the iPhone's Bluetooth settings). "
+                                     "Open Setup (S) and click Connect on your iPhone to pair again.");
+            return;
+        }
         m_status.diagnostic = tr("Waiting for %1 over Bluetooth. Ensure Bluetooth is on and the phone is in range.")
                                   .arg(m_status.targetName.isEmpty() ? m_status.targetAddress : m_status.targetName);
         return;
@@ -601,6 +606,30 @@ void BluezTransport::respondToPairing(bool accept) {
     emit pairingPromptChanged({}, {});
 }
 
+// BlueZ reports "br-connection-key-missing" when it still holds a link key the
+// iPhone has thrown away (the computer was forgotten on the iPhone). The old
+// pairing can never work again; it has to be removed and paired fresh.
+static bool isStalePairingError(const QString &message) {
+    return message.contains(QStringLiteral("key-missing"), Qt::CaseInsensitive);
+}
+
+void BluezTransport::forgetStalePairing(const QString &address) {
+    const QString path = devicePathForAddress(address);
+    if (path.isEmpty() || m_adapterPath.isEmpty())
+        return;
+    QDBusMessage call = QDBusMessage::createMethodCall(kBluezService, m_adapterPath, "org.bluez.Adapter1", "RemoveDevice");
+    call << QVariant::fromValue(QDBusObjectPath(path));
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(call), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        m_status.pairingStale = false;
+        refreshDevices();
+        setScanning(true);
+        emit notice(tr("Your iPhone had forgotten this computer, so Blue removed the old pairing. "
+                       "Keep Settings › Bluetooth open on the iPhone, then pick it in the list to pair again."));
+    });
+}
+
 void BluezTransport::connectDevice(const QString &address) {
     const QString path = devicePathForAddress(address);
     if (path.isEmpty()) {
@@ -630,6 +659,10 @@ void BluezTransport::connectDevice(const QString &address) {
             watcher->deleteLater();
             QDBusPendingReply<> reply = *watcher;
             if (reply.isError()) {
+                if (isStalePairingError(reply.error().message())) {
+                    forgetStalePairing(address);
+                    return;
+                }
                 emit notice(tr("Bluetooth connect to %1: %2").arg(address, reply.error().message()));
             } else {
                 emit notice(tr("Connected to %1.").arg(address));
@@ -718,6 +751,11 @@ void BluezTransport::attemptClassicReconnect() {
         if (reply.isError()) {
             const QString errName = reply.error().name();
             const QString errMsg = reply.error().message();
+            if (isStalePairingError(errMsg) && !m_status.pairingStale) {
+                m_status.pairingStale = true;
+                updateDiagnostic();
+                emit statusChanged();
+            }
             const bool busy = errName.contains(QStringLiteral("InProgress"), Qt::CaseInsensitive) ||
                               errMsg.contains(QStringLiteral("br-connection-busy"), Qt::CaseInsensitive) ||
                               errMsg.contains(QStringLiteral("busy"), Qt::CaseInsensitive);
@@ -763,6 +801,7 @@ void BluezTransport::handleClassicConnectionChanged(bool connected) {
         if (m_started && !targetPath.isEmpty() && m_deviceByPath.value(targetPath).paired && !m_status.ancsConnected)
             registerAncsAdvertisement();
     } else if (connected && !wasConnected) {
+        m_status.pairingStale = false;
         m_leDialAttempted = false;
         m_classicBackoffMs = 5000;
         m_nextClassicDialMs = 0;

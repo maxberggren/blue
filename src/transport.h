@@ -37,6 +37,7 @@ struct TransportStatus {
     bool classicConnected = false;
     bool mapConnected = false;
     bool mapRefusedBusy = false; // Connection refused (111): another computer holds MAP
+    bool pairingStale = false;   // br-connection-key-missing: the iPhone forgot this computer
     bool pbapConnected = false;
     bool syncingContacts = false;
     bool ancsConnected = false;

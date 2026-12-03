@@ -126,5 +126,8 @@
   "Select the whole conversation": "Markera hela konversationen",
   "Copy (with names and times)": "Kopiera (med namn och tider)",
   "Group chats off – fix": "Gruppchattar av – åtgärda",
-  "iPhone notifications aren't connected, so group messages land in the sender's own chat. On the iPhone: Settings › Bluetooth › (i) › turn on Show Notifications.": "iPhone-notiserna är inte anslutna, så gruppmeddelanden hamnar i avsändarens egen chatt. På iPhone: Inställningar › Bluetooth › (i) › slå på Visa notiser."
+  "iPhone forgot this computer": "iPhone har glömt den här datorn",
+  "Your iPhone had forgotten this computer, so Blue removed the old pairing. Keep Settings › Bluetooth open on the iPhone, then pick it in the list to pair again.": "Din iPhone hade glömt den här datorn, så Blue tog bort den gamla parkopplingen. Håll Inställningar › Bluetooth öppet på iPhone och välj den sedan i listan för att parkoppla igen.",
+  "Your iPhone no longer recognizes this computer (it was probably removed in the iPhone's Bluetooth settings). Open Setup (S) and click Connect on your iPhone to pair again.": "Din iPhone känner inte längre igen den här datorn (den togs troligen bort i iPhones Bluetooth-inställningar). Öppna Inställning (S) och klicka Anslut på din iPhone för att parkoppla igen.",
+  "iPhone notifications aren't connected, so group messages land in the sender's own chat. On the iPhone: open Settings › Bluetooth, tap the second entry with this computer's name and allow notifications.": "iPhone-notiserna är inte anslutna, så gruppmeddelanden hamnar i avsändarens egen chatt. På iPhone: öppna Inställningar › Bluetooth, tryck på den andra posten med den här datorns namn och tillåt notiser."
 }

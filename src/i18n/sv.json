@@ -146,5 +146,12 @@
   "Messages is in use by another computer (maybe Blue on another of your machines). The iPhone only allows one at a time: quit Blue there and Blue here takes over.": "Meddelanden används av en annan dator (kanske Blue på en annan av dina datorer). iPhone tillåter bara en åt gången: avsluta Blue där så tar Blue här över.",
   "Connected, waiting for Messages. On the iPhone: Settings › Bluetooth › (i) next to “%1” › turn on Show Notifications.": "Ansluten, väntar på Meddelanden. På iPhone: Inställningar › Bluetooth › (i) bredvid ”%1” › slå på Visa notiser.",
   "Keep Settings › Bluetooth open on the iPhone, then pick %1 in Setup (S) to pair.": "Håll Inställningar › Bluetooth öppet på iPhone och välj sedan %1 under Inställning (S) för att parkoppla.",
-  "%1 isn't paired with this computer. Open Setup (S) and click Connect next to it.": "%1 är inte parkopplad med den här datorn. Öppna Inställning (S) och klicka Anslut bredvid den."
+  "%1 isn't paired with this computer. Open Setup (S) and click Connect next to it.": "%1 är inte parkopplad med den här datorn. Öppna Inställning (S) och klicka Anslut bredvid den.",
+  "Reconnecting group chats…": "Återansluter gruppchattar…",
+  "The iPhone reconnects group chats on its own, but it's slow: it can take a few minutes. Until then, group messages land in the sender's own chat.": "iPhone återansluter gruppchattar på egen hand, men det går långsamt: det kan ta några minuter. Fram till dess hamnar gruppmeddelanden i avsändarens egen chatt.",
+  "Reconnecting… The iPhone does this on its own, but it's slow: it can take a few minutes after Messages connects. Nothing to tap.": "Återansluter… iPhone gör det på egen hand, men det går långsamt: det kan ta några minuter efter att Meddelanden anslutit. Inget att trycka på.",
+  "Still not back. On the iPhone, turn Bluetooth off and on; that usually brings it back right away.": "Fortfarande inte tillbaka. Slå av och på Bluetooth i iPhone; då brukar det komma tillbaka direkt.",
+  "Waiting %1": "Väntat %1",
+  "Be patient: it can take a minute or two to show up.": "Ha tålamod: det kan ta en minut eller två innan den dyker upp.",
+  "Still not there? Close and reopen Settings › Bluetooth on the iPhone.": "Fortfarande inte där? Stäng och öppna Inställningar › Bluetooth på iPhone igen."
 }

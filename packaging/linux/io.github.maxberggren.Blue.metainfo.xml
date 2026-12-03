@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.26" date="2026-12-03">
+      <description><p>Group chats tell you to be patient: once they have connected before, Blue shows "Reconnecting group chats…" with a running clock instead of a fix-it warning, since the iPhone reconnects them on its own but slowly. The first-time step says the second entry can take a minute or two to appear, and both suggest what to try if it takes much longer.</p></description>
+    </release>
     <release version="0.2.25" date="2026-12-03">
       <description><p>The Scan button no longer spins its Bluetooth icon while scanning.</p></description>
     </release>

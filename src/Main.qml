@@ -19,6 +19,30 @@ ApplicationWindow {
     Material.roundedScale: theme.materialScale
 
     property bool setupVisible: false
+
+    // How long group chats have been waiting to (re)connect since Messages connected.
+    // The iPhone reconnects them on its own but slowly, so Setup shows a clock.
+    property double groupsOffSince: 0
+    property int groupsWaitSeconds: 0
+    function trackGroupsWait() {
+        if (backend.groupChatsState === "off") {
+            if (groupsOffSince === 0)
+                groupsOffSince = Date.now()
+        } else {
+            groupsOffSince = 0
+            groupsWaitSeconds = 0
+        }
+    }
+    Connections {
+        target: backend
+        function onGroupChatsStateChanged() { win.trackGroupsWait() }
+    }
+    Timer {
+        interval: 1000
+        repeat: true
+        running: win.groupsOffSince > 0
+        onTriggered: win.groupsWaitSeconds = Math.floor((Date.now() - win.groupsOffSince) / 1000)
+    }
     property bool newChatVisible: false
     property bool helpVisible: false
     property string confirmDeleteKey: ""
@@ -62,6 +86,7 @@ ApplicationWindow {
     // Start ready to type: focus the message box once the window is up
     // (not when the setup sheet is showing or there's no conversation yet).
     Component.onCompleted: Qt.callLater(function() {
+        win.trackGroupsWait()
         // First run: nothing to show until a phone is paired, so start there.
         if (!backend.demoMode && backend.targetAddress.length === 0)
             win.setupVisible = true
@@ -1405,13 +1430,15 @@ ApplicationWindow {
                                                                       && !backend.syncingContacts
                                     Layout.fillWidth: true
                                     text: backend.syncingContacts ? qsTr("Syncing contacts…")
-                                        : groupsOff ? (backend.groupChatsState === "off" ? qsTr("Group chats off – fix")
-                                                                                         : qsTr("Group chats need attention – fix"))
+                                        : groupsOff ? (backend.groupChatsState !== "off" ? qsTr("Group chats need attention – fix")
+                                                     : backend.groupChatsPairedBefore ? qsTr("Reconnecting group chats…")
+                                                     : qsTr("Group chats off – fix"))
                                         : backend.statusSummary
                                     elide: Text.ElideRight
                                     font.pixelSize: 11
                                     font.underline: groupsOff && groupsFix.containsMouse
                                     color: backend.syncingContacts ? theme.accent
+                                         : groupsOff && backend.groupChatsState === "off" && backend.groupChatsPairedBefore ? theme.textSecondary
                                          : groupsOff ? theme.warning
                                          : theme.textSecondary
 
@@ -1425,7 +1452,9 @@ ApplicationWindow {
                                     }
                                     ToolTip.visible: groupsOff && groupsFix.containsMouse
                                     ToolTip.delay: 400
-                                    ToolTip.text: backend.groupChatsState === "off"
+                                    ToolTip.text: backend.groupChatsState === "off" && backend.groupChatsPairedBefore
+                                        ? qsTr("The iPhone reconnects group chats on its own, but it's slow: it can take a few minutes. Until then, group messages land in the sender's own chat.")
+                                        : backend.groupChatsState === "off"
                                         ? qsTr("Blue can't tell group messages apart yet, so they land in the sender's own chat. Click to finish setting up group chats.")
                                         : qsTr("The iPhone isn't sending the notifications Blue uses to tell group messages apart. Click to see what to change.")
                                 }
@@ -2475,6 +2504,7 @@ ApplicationWindow {
             }
             sourceComponent: SetupSheet {
                 open: win.setupVisible
+                groupsWaitSeconds: win.groupsWaitSeconds
                 onClosed: win.setupVisible = false
             }
         }

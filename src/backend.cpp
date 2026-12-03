@@ -76,6 +76,10 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     connect(m_transport, &Transport::messageReadExternally, this, &Backend::onMessageReadExternally);
     connect(m_transport, &Transport::ancsNotificationReceived, this, &Backend::onAncsNotification);
     connect(this, &Backend::statusChanged, this, &Backend::groupChatsStateChanged);
+    connect(this, &Backend::statusChanged, this, [this] {
+        if (ancsConnected() && !m_demoMode && !groupChatsPairedBefore())
+            m_store.setMeta(QStringLiteral("group_chats_paired"), QStringLiteral("1"));
+    });
     connect(m_transport, &Transport::contactsSynced, this, &Backend::onContactsSynced);
     connect(m_transport, &Transport::sendFinished, this, &Backend::onSendFinished);
     connect(m_transport, &Transport::notificationActivated, this, [this](const QString &threadKey) {
@@ -350,6 +354,10 @@ QString Backend::groupChatsState() const {
     if (m_unnotifiedStreak >= 3)
         return QStringLiteral("silenced");
     return QStringLiteral("ok");
+}
+
+bool Backend::groupChatsPairedBefore() const {
+    return m_demoMode ? false : m_store.meta(QStringLiteral("group_chats_paired")) == QLatin1String("1");
 }
 
 QString Backend::computerName() const {
@@ -815,6 +823,8 @@ void Backend::chooseDevice(const QString &address, const QString &name) {
     if (cleanAddr.isEmpty())
         return;
     m_demoMode = false;
+    if (cleanAddr != m_store.meta(QStringLiteral("target_address")))
+        m_store.setMeta(QStringLiteral("group_chats_paired"), {});   // a different phone starts over
     m_store.setMeta(QStringLiteral("target_address"), cleanAddr);
     m_store.setMeta(QStringLiteral("target_name"), name.trimmed());
     if (m_transport) {
@@ -832,6 +842,7 @@ void Backend::confirmPairing(bool accept) {
 }
 
 void Backend::forgetDevice() {
+    m_store.setMeta(QStringLiteral("group_chats_paired"), {});
     m_store.setMeta(QStringLiteral("target_address"), {});
     m_store.setMeta(QStringLiteral("target_name"), {});
     if (m_transport) {

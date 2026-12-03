@@ -13,6 +13,12 @@ Item {
     function refreshProblems() {
         problems = backend.systemChecks().filter(function(c) { return !c.ok })
     }
+    property int groupsWaitSeconds: 0
+    function clock(seconds) {
+        const m = Math.floor(seconds / 60), s = seconds % 60
+        return m + ":" + (s < 10 ? "0" : "") + s
+    }
+
     readonly property bool paired: backend.targetAddress.length > 0 && backend.classicConnected
     readonly property bool allDone: backend.mapConnected && backend.pbapConnected && backend.groupChatsState === "ok"
 
@@ -437,7 +443,16 @@ Item {
                                  ? qsTr("The iPhone hasn't sent notifications for the last few messages, so Blue can't tell which group they're from. Check that <b>Focus</b> or Do Not Disturb is off and that <b>Settings › Notifications › Messages</b> is on.")
                                : backend.groupChatsState === "noPreviews"
                                  ? qsTr("The iPhone's notifications arrive without the message text, so Blue can't match them. On the iPhone: <b>Settings › Notifications › Show Previews › Always</b>.")
+                               : backend.groupChatsPairedBefore
+                                 ? (sheet.groupsWaitSeconds < 300
+                                    ? qsTr("Reconnecting… The iPhone does this on its own, but it's slow: it can take a few minutes after Messages connects. Nothing to tap.")
+                                    : qsTr("Still not back. On the iPhone, turn Bluetooth off and on; that usually brings it back right away."))
+                                   + (sheet.groupsWaitSeconds > 0 ? "<br>" + qsTr("Waiting %1").arg(sheet.clock(sheet.groupsWaitSeconds)) : "")
                                : qsTr("The iPhone only says which group a message is in through its notifications. Go back to <b>Settings › Bluetooth</b> on the iPhone: a <b>second “%1”</b> shows up. Tap it, tap <b>Pair</b>, then <b>Allow</b> notifications. Without this, group messages land in the sender's own chat.").arg(backend.computerName)
+                                   + "<br>" + (sheet.groupsWaitSeconds < 120
+                                        ? qsTr("Be patient: it can take a minute or two to show up.")
+                                        : qsTr("Still not there? Close and reopen Settings › Bluetooth on the iPhone."))
+                                   + (sheet.groupsWaitSeconds > 0 ? " " + qsTr("Waiting %1").arg(sheet.clock(sheet.groupsWaitSeconds)) : "")
                     }
 
                     Rectangle {

@@ -37,6 +37,9 @@ class Backend : public QObject {
     // Messages notifications), "noPreviews" (notifications arrive without text).
     Q_PROPERTY(QString groupChatsState READ groupChatsState NOTIFY groupChatsStateChanged)
     Q_PROPERTY(QString computerName READ computerName NOTIFY statusChanged)
+    // Group chats have connected with this phone before: the iPhone reconnects them
+    // on its own (slowly), so there's nothing to tap, only to wait.
+    Q_PROPERTY(bool groupChatsPairedBefore READ groupChatsPairedBefore NOTIFY groupChatsStateChanged)
     Q_PROPERTY(bool pairingStale READ pairingStale NOTIFY statusChanged)
     Q_PROPERTY(bool showAllDevices READ showAllDevices WRITE setShowAllDevices NOTIFY showAllDevicesChanged)
     Q_PROPERTY(bool scanning READ scanning NOTIFY statusChanged)
@@ -109,6 +112,7 @@ public:
     bool scanning() const { return currentStatus().scanning; }
     QString groupChatsState() const;
     QString computerName() const;
+    bool groupChatsPairedBefore() const;
     bool pairingStale() const { return currentStatus().pairingStale; }
     bool showAllDevices() const { return m_showAllDevices; }
     void setShowAllDevices(bool on);

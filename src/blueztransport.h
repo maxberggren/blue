@@ -69,7 +69,6 @@ public:
     void refreshDevices() override;
     void setScanning(bool enabled) override;
     void forgetStalePairing(const QString &address);
-    void setPhoneAudioHere(bool on) override;
     void connectDevice(const QString &address) override;
     void respondToPairing(bool accept) override;
     void syncContacts() override;
@@ -104,7 +103,6 @@ private slots:
 
 private:
     void releasePhoneAudio();
-    bool m_phoneAudioHere = false;
     struct PendingSend {
         QString requestId;
         QStringList recipients;

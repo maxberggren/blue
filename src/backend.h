@@ -65,7 +65,6 @@ class Backend : public QObject {
     Q_PROPERTY(int totalUnread READ totalUnread NOTIFY dataChanged)
     Q_PROPERTY(int contactCount READ contactCount NOTIFY dataChanged)
     Q_PROPERTY(bool notificationsEnabled READ notificationsEnabled WRITE setNotificationsEnabled NOTIFY settingsChanged)
-    Q_PROPERTY(bool phoneAudioHere READ phoneAudioHere WRITE setPhoneAudioHere NOTIFY settingsChanged)
     Q_PROPERTY(bool sidebarCollapsed READ sidebarCollapsed WRITE setSidebarCollapsed NOTIFY settingsChanged)
     Q_PROPERTY(int sidebarWidth READ sidebarWidth WRITE setSidebarWidth NOTIFY settingsChanged)
     Q_PROPERTY(double uiZoom READ uiZoom WRITE setUiZoom NOTIFY settingsChanged)
@@ -146,8 +145,6 @@ public:
     int contactCount() const { return m_contactCount; }
 
     bool notificationsEnabled() const { return m_notificationsEnabled; }
-    bool phoneAudioHere() const { return m_phoneAudioHere; }
-    void setPhoneAudioHere(bool on);
     void setNotificationsEnabled(bool enabled);
     bool sidebarCollapsed() const { return m_sidebarCollapsed; }
     void setSidebarCollapsed(bool collapsed);
@@ -285,7 +282,6 @@ private:
     int m_unnotifiedStreak = 0;      // consecutive live messages with no iPhone notification
     bool m_notificationsWithoutText = false;
     bool m_notificationsEnabled = true;
-    bool m_phoneAudioHere = false;
     bool m_sidebarCollapsed = false;
     int m_sidebarWidth = 300;
     double m_uiZoom = 1.0;

@@ -641,26 +641,11 @@ void BluezTransport::forgetStalePairing(const QString &address) {
 }
 
 // Blue dials the iPhone with Device1.Connect, which also brings up the audio
-// profiles; the iPhone then plays its sound through this computer. Unless the user
-// wants that, drop just the audio profiles once Messages holds the link.
-void BluezTransport::setPhoneAudioHere(bool on) {
-    if (m_phoneAudioHere == on)
-        return;
-    m_phoneAudioHere = on;
-    if (!on) {
-        releasePhoneAudio();
-        return;
-    }
-    const QString path = devicePathForAddress(m_status.targetAddress);
-    if (path.isEmpty() || !m_status.classicConnected)
-        return;
-    QDBusMessage call = QDBusMessage::createMethodCall(kBluezService, path, "org.bluez.Device1", "ConnectProfile");
-    call << QStringLiteral("0000110a-0000-1000-8000-00805f9b34fb");
-    QDBusConnection::systemBus().asyncCall(call);
-}
-
+// profiles; the iPhone would then play its sound through this computer. Drop
+// just the audio profiles once Messages holds the link: the phone keeps its
+// own speaker and headphones.
 void BluezTransport::releasePhoneAudio() {
-    if (m_phoneAudioHere || !m_status.classicConnected || !m_status.mapConnected)
+    if (!m_status.classicConnected || !m_status.mapConnected)
         return;
     const QString path = devicePathForAddress(m_status.targetAddress);
     if (path.isEmpty())
@@ -1703,7 +1688,7 @@ void BluezTransport::handleAncsDataSourceValue(const QByteArray &value) {
 
 void BluezTransport::onBluezInterfacesAdded(const QDBusObjectPath &path, const DBusInterfaceMap &interfaces) {
     // The iPhone (re)opened an audio stream to this computer.
-    if (interfaces.contains("org.bluez.MediaTransport1") && !m_phoneAudioHere) {
+    if (interfaces.contains("org.bluez.MediaTransport1")) {
         const QString target = devicePathForAddress(m_status.targetAddress);
         if (!target.isEmpty() && path.path().startsWith(target + '/'))
             QTimer::singleShot(1000, this, &BluezTransport::releasePhoneAudio);

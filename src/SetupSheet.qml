@@ -448,7 +448,7 @@ Item {
                                     ? qsTr("Reconnecting… The iPhone does this on its own, but it's slow: it can take a few minutes after Messages connects. Nothing to tap.")
                                     : qsTr("Still not back. On the iPhone, turn Bluetooth off and on; that usually brings it back right away."))
                                    + (sheet.groupsWaitSeconds > 0 ? "<br>" + qsTr("Waiting %1").arg(sheet.clock(sheet.groupsWaitSeconds)) : "")
-                               : qsTr("The iPhone only says which group a message is in through its notifications. Go back to <b>Settings › Bluetooth</b> on the iPhone: a <b>second “%1”</b> shows up. Tap it, tap <b>Pair</b>, then <b>Allow</b> notifications. Without this, group messages land in the sender's own chat.").arg(backend.computerName)
+                               : qsTr("The iPhone only says which group a message is in through its notifications. Go back to <b>Settings › Bluetooth</b> on the iPhone and scroll to the bottom: a <b>second “%1”</b> shows up under <b>Other Devices</b>. Tap it, tap <b>Pair</b>, then <b>Allow</b> notifications. Without this, group messages land in the sender's own chat.").arg(backend.computerName)
                                    + "<br>" + (sheet.groupsWaitSeconds < 120
                                         ? qsTr("Be patient: it can take a minute or two to show up.")
                                         : qsTr("Still not there? Close and reopen Settings › Bluetooth on the iPhone."))

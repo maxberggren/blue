@@ -50,8 +50,9 @@ walks you through four steps and ticks each one off the moment the iPhone has do
 1. **Pair**: open **Settings → Bluetooth** on the iPhone, then click **Connect** next to it in Blue.
 2. **Messages**: on the iPhone tap **(i)** next to this computer and turn on **Show Notifications**.
 3. **Contacts**: on the same screen turn on **Sync Contacts**.
-4. **Group chats** (optional): a *second* entry with this computer's name shows up in the iPhone's
-   Bluetooth list. Tap it, pair, and allow notifications. iOS only says which group a message is in
+4. **Group chats** (optional): a *second* entry with this computer's name shows up at the bottom of
+   the iPhone's Bluetooth list, under **Other Devices** (it can take a minute or two). Tap it, pair,
+   and allow notifications. iOS only says which group a message is in
    through its notifications; without this step, group messages land in the sender's own chat.
 
 If something breaks later (the iPhone forgot this computer, Focus mode is hiding notifications,

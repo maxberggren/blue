@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.28" date="2026-12-03">
+      <description><p>Blue no longer takes over the iPhone's audio: once Messages is connected it drops the Bluetooth audio profiles, so music and calls stay on the phone. A new setting in Setup, "Play iPhone audio on this computer", turns it back on.</p></description>
+    </release>
     <release version="0.2.27" date="2026-12-03">
       <description><p>The group chats step says where to look on the iPhone: the second entry appears at the bottom of the Bluetooth list, under Other Devices.</p></description>
     </release>

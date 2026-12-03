@@ -15,7 +15,7 @@
         let
           blue-messages = pkgs.stdenv.mkDerivation {
             pname = "blue-messages";
-            version = "0.2.27";
+            version = "0.2.28";
             src = pkgs.lib.cleanSource ./.;
 
             nativeBuildInputs = [

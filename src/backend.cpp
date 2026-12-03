@@ -43,6 +43,7 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     }
 
     m_notificationsEnabled = m_store.meta(QStringLiteral("notifications_enabled"), QStringLiteral("1")) != "0";
+    m_phoneAudioHere = m_store.meta(QStringLiteral("phone_audio_here")) == QLatin1String("1");
     m_sidebarCollapsed = m_store.meta(QStringLiteral("sidebar_collapsed"), QStringLiteral("0")) == "1";
     const int savedWidth = m_store.meta(QStringLiteral("sidebar_width"), QStringLiteral("300")).toInt();
     m_sidebarWidth = qBound(210, savedWidth > 0 ? savedWidth : 300, 480);
@@ -162,6 +163,7 @@ void Backend::start() {
         return;
     const QString savedAddr = m_store.meta(QStringLiteral("target_address"));
     const QString savedName = m_store.meta(QStringLiteral("target_name"));
+    m_transport->setPhoneAudioHere(m_phoneAudioHere);
     m_transport->start();
     if (!savedAddr.isEmpty())
         m_transport->setTargetDevice(savedAddr, savedName);
@@ -394,6 +396,16 @@ void Backend::reloadDevices() {
         all = std::move(filtered);
     }
     m_devicesModel.setDevices(std::move(all), targetAddress());
+}
+
+void Backend::setPhoneAudioHere(bool on) {
+    if (m_phoneAudioHere == on)
+        return;
+    m_phoneAudioHere = on;
+    m_store.setMeta(QStringLiteral("phone_audio_here"), on ? QStringLiteral("1") : QStringLiteral("0"));
+    if (m_transport)
+        m_transport->setPhoneAudioHere(on);
+    emit settingsChanged();
 }
 
 void Backend::setNotificationsEnabled(bool enabled) {

@@ -640,6 +640,40 @@ void BluezTransport::forgetStalePairing(const QString &address) {
     });
 }
 
+// Blue dials the iPhone with Device1.Connect, which also brings up the audio
+// profiles; the iPhone then plays its sound through this computer. Unless the user
+// wants that, drop just the audio profiles once Messages holds the link.
+void BluezTransport::setPhoneAudioHere(bool on) {
+    if (m_phoneAudioHere == on)
+        return;
+    m_phoneAudioHere = on;
+    if (!on) {
+        releasePhoneAudio();
+        return;
+    }
+    const QString path = devicePathForAddress(m_status.targetAddress);
+    if (path.isEmpty() || !m_status.classicConnected)
+        return;
+    QDBusMessage call = QDBusMessage::createMethodCall(kBluezService, path, "org.bluez.Device1", "ConnectProfile");
+    call << QStringLiteral("0000110a-0000-1000-8000-00805f9b34fb");
+    QDBusConnection::systemBus().asyncCall(call);
+}
+
+void BluezTransport::releasePhoneAudio() {
+    if (m_phoneAudioHere || !m_status.classicConnected || !m_status.mapConnected)
+        return;
+    const QString path = devicePathForAddress(m_status.targetAddress);
+    if (path.isEmpty())
+        return;
+    // A2DP (the iPhone's audio source) and hands-free (calls). "Not connected"
+    // errors are expected and harmless.
+    for (const char *uuid : {"0000110a-0000-1000-8000-00805f9b34fb", "0000111f-0000-1000-8000-00805f9b34fb"}) {
+        QDBusMessage call = QDBusMessage::createMethodCall(kBluezService, path, "org.bluez.Device1", "DisconnectProfile");
+        call << QString::fromLatin1(uuid);
+        QDBusConnection::systemBus().asyncCall(call);
+    }
+}
+
 void BluezTransport::connectDevice(const QString &address) {
     const QString path = devicePathForAddress(address);
     if (path.isEmpty()) {
@@ -876,6 +910,8 @@ void BluezTransport::openMapSession() {
         }
         m_mapSessionPath = reply.value().path();
         m_status.mapConnected = true;
+        // Messages now holds the link, so the audio profiles can go.
+        QTimer::singleShot(1500, this, &BluezTransport::releasePhoneAudio);
         m_status.mapRefusedBusy = false;
         m_mapConnectedAtMs = QDateTime::currentMSecsSinceEpoch();
         if (!m_mapEverConnected) {
@@ -1666,6 +1702,12 @@ void BluezTransport::handleAncsDataSourceValue(const QByteArray &value) {
 }
 
 void BluezTransport::onBluezInterfacesAdded(const QDBusObjectPath &path, const DBusInterfaceMap &interfaces) {
+    // The iPhone (re)opened an audio stream to this computer.
+    if (interfaces.contains("org.bluez.MediaTransport1") && !m_phoneAudioHere) {
+        const QString target = devicePathForAddress(m_status.targetAddress);
+        if (!target.isEmpty() && path.path().startsWith(target + '/'))
+            QTimer::singleShot(1000, this, &BluezTransport::releasePhoneAudio);
+    }
     if (interfaces.contains("org.bluez.Device1")) {
         const QVariantMap d = interfaces.value("org.bluez.Device1");
         BluetoothDeviceInfo info;

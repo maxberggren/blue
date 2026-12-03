@@ -76,6 +76,9 @@ public:
     virtual void markMessageRead(const QString &mapHandle) = 0;
     virtual void showDesktopNotification(const QString &title, const QString &body, const QString &threadKey,
                                          const QString &iconPath = {}) = 0;
+    // Whether the iPhone may play its audio (music, calls) through this computer.
+    // Off by default: the phone keeps its own speaker and headphones.
+    virtual void setPhoneAudioHere(bool) {}
 
 signals:
     void statusChanged();

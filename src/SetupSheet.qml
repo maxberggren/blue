@@ -492,13 +492,29 @@ Item {
                 Layout.fillWidth: true
                 spacing: 8
 
-                CheckBox {
-                    text: qsTr("Desktop notifications")
-                    checked: backend.notificationsEnabled
-                    font.pixelSize: 12
-                    onToggled: backend.notificationsEnabled = checked
-                    // Clickable like every other control: hand over box and label.
-                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: Qt.PointingHandCursor }
+                ColumnLayout {
+                    spacing: 0
+
+                    CheckBox {
+                        text: qsTr("Desktop notifications")
+                        checked: backend.notificationsEnabled
+                        font.pixelSize: 12
+                        topPadding: 2
+                        bottomPadding: 2
+                        onToggled: backend.notificationsEnabled = checked
+                        // Clickable like every other control: hand over box and label.
+                        MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: Qt.PointingHandCursor }
+                    }
+
+                    CheckBox {
+                        text: qsTr("Play iPhone audio on this computer")
+                        checked: backend.phoneAudioHere
+                        font.pixelSize: 12
+                        topPadding: 2
+                        bottomPadding: 2
+                        onToggled: backend.phoneAudioHere = checked
+                        MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: Qt.PointingHandCursor }
+                    }
                 }
 
                 Item { Layout.fillWidth: true }

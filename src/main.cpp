@@ -28,6 +28,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QWindow>
@@ -421,6 +422,23 @@ int cmdDoctor(int argc, char **argv) {
         phone.detail = reply->value("statusSummary").toString();
         if (!phone.ok)
             phone.fix = reply->value("diagnostic").toString();
+        // Group chats: the iPhone only tells which group a message belongs to in
+        // its notifications (ANCS). Without them every group message lands in the
+        // sender's direct conversation.
+        if (phone.ok) {
+            pf::SystemCheck groups{QStringLiteral("groups"), QStringLiteral("Group chats (iPhone notifications)"), true, false, {}, {}};
+            if (reply->value("ancsConnected").toBool()) {
+                groups.detail = QStringLiteral("Connected");
+            } else {
+                groups.warning = true;
+                groups.detail = QStringLiteral("Not connected: group messages land in the sender's direct conversation");
+                groups.fix = QStringLiteral("On the iPhone: Settings > Bluetooth > (i) next to \"%1\" > turn on Show Notifications. "
+                                            "If it's missing or already on, turn Bluetooth off and on on the iPhone.")
+                                 .arg(QSysInfo::machineHostName());
+            }
+            checks.append(phone);
+            phone = groups;
+        }
     } else {
         blue::Store store;
         const bool opened = store.open(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/blue.db");
@@ -1038,7 +1056,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     useColorEmojiFont();
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.2.21");
+    app.setApplicationVersion("0.2.22");
     // The Wayland app_id must match the installed .desktop file for the dock icon.
     app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
                                ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue-messages"));

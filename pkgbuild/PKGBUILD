@@ -1,5 +1,5 @@
 pkgname=blue-messages
-pkgver=0.2.21
+pkgver=0.2.22
 pkgrel=1
 pkgdesc='iMessage, SMS and RCS from your iPhone over Bluetooth'
 arch=('x86_64' 'aarch64')

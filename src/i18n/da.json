@@ -124,5 +124,7 @@
   "Copy": "Kopiér",
   "Select text, across messages too": "Markér tekst, også på tværs af beskeder",
   "Select the whole conversation": "Markér hele samtalen",
-  "Copy (with names and times)": "Kopiér (med navne og tidspunkter)"
+  "Copy (with names and times)": "Kopiér (med navne og tidspunkter)",
+  "Group chats off – fix": "Gruppechats slået fra – ret",
+  "iPhone notifications aren't connected, so group messages land in the sender's own chat. On the iPhone: Settings › Bluetooth › (i) › turn on Show Notifications.": "iPhone-notifikationerne er ikke forbundet, så gruppebeskeder havner i afsenderens egen chat. På iPhone: Indstillinger › Bluetooth › (i) › slå Vis notifikationer til."
 }

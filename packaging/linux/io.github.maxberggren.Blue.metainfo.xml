@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.22" date="2026-12-03">
+      <description><p>Warn when the iPhone's notifications (needed to tell group chats apart) aren't connected: a "Group chats off" hint in the sidebar and a new check in blue-messages doctor with the fix.</p></description>
+    </release>
     <release version="0.2.21" date="2026-12-02">
       <description><p>Add NixOS flake, ready-to-use NixOS module (services.blue-messages.enable), and NixOS install instructions.</p></description>
     </release>

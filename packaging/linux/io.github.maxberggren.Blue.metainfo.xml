@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.24" date="2026-12-03">
+      <description><p>A guided setup that follows what the iPhone has actually done: four steps (pair, messages, contacts, group chats) that tick off live, opens by itself on first launch, scans for phones only, and says exactly what to tap on the iPhone. Blue now notices when the iPhone stops sending the notifications group chats rely on (Focus, notifications off, previews hidden), waits briefly for a late notification instead of filing a group message under the sender, and explains Bluetooth problems in plain words.</p></description>
+    </release>
     <release version="0.2.23" date="2026-12-03">
       <description><p>Group chats: Blue now shows up by name in the iPhone's Bluetooth settings so the notification link (which tells group messages apart) can be paired, and every hint says exactly what to tap. When the iPhone has forgotten this computer, Connect clears the stale pairing and pairs fresh instead of failing with br-connection-key-missing.</p></description>
     </release>

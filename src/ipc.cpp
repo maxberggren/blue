@@ -285,6 +285,7 @@ void IpcServer::handleRequest(QLocalSocket *sock, const QJsonObject &req) {
         o["mapConnected"] = m_backend->mapConnected();
         o["pbapConnected"] = m_backend->pbapConnected();
         o["ancsConnected"] = m_backend->ancsConnected();
+        o["groupChatsState"] = m_backend->groupChatsState();
         o["targetAddress"] = m_backend->targetAddress();
         o["targetName"] = m_backend->targetName();
         o["statusSummary"] = m_backend->statusSummary();

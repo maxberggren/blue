@@ -13,7 +13,25 @@ Item {
     function refreshProblems() {
         problems = backend.systemChecks().filter(function(c) { return !c.ok })
     }
-    onOpenChanged: if (open) refreshProblems()
+    readonly property bool paired: backend.targetAddress.length > 0 && backend.classicConnected
+    readonly property bool allDone: backend.mapConnected && backend.pbapConnected && backend.groupChatsState === "ok"
+
+    // Looking for a phone is the only thing to do until one is paired, so start
+    // scanning right away, and stop when the sheet closes.
+    property bool scanStartedHere: false
+    onOpenChanged: {
+        if (open) {
+            refreshProblems()
+            if (!paired && !backend.pairingStale && !backend.scanning) {
+                backend.toggleScanning()
+                scanStartedHere = true
+            }
+        } else if (scanStartedHere) {
+            scanStartedHere = false
+            if (backend.scanning)
+                backend.toggleScanning()
+        }
+    }
 
     opacity: open ? 1.0 : 0.0
     visible: opacity > 0.01
@@ -32,7 +50,7 @@ Item {
     Rectangle {
         anchors.centerIn: parent
         width: Math.min(parent.width - 24, 600)
-        height: Math.min(parent.height - 24, sheet.problems.length > 0 ? 760 : 590)
+        height: Math.min(parent.height - 24, sheetCol.implicitHeight + 40)
         radius: theme.radius
         color: theme.elevated
         border.color: theme.border
@@ -44,6 +62,7 @@ Item {
         MouseArea { anchors.fill: parent }
 
         ColumnLayout {
+            id: sheetCol
             anchors.fill: parent
             anchors.margins: 20
             spacing: 14
@@ -64,7 +83,7 @@ Item {
 
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("iPhone & Bluetooth Setup")
+                    text: qsTr("Set up your iPhone")
                     font.pixelSize: 17
                     font.weight: Font.DemiBold
                     color: theme.textPrimary
@@ -73,58 +92,6 @@ Item {
                 IconButton {
                     iconName: "close"
                     onClicked: sheet.closed()
-                }
-            }
-
-            // Crisp 3x2 grid of Bluetooth/iOS profile pills (zero orphan rows)
-            GridLayout {
-                Layout.fillWidth: true
-                columns: 3
-                columnSpacing: 8
-                rowSpacing: 8
-
-                Repeater {
-                    model: [
-                        { label: qsTr("Bluetooth"), ok: backend.bluetoothAvailable && backend.adapterPowered },
-                        { label: qsTr("OBEX"), ok: backend.obexAvailable },
-                        { label: qsTr("Classic"), ok: backend.classicConnected },
-                        { label: qsTr("Messages (MAP)"), ok: backend.mapConnected },
-                        { label: qsTr("Contacts (PBAP)"), ok: backend.pbapConnected },
-                        { label: qsTr("Groups (ANCS)"), ok: backend.ancsConnected }
-                    ]
-
-                    delegate: Rectangle {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        implicitHeight: 28
-                        radius: theme.smallRadius
-                        color: theme.surface
-                        border.color: modelData.ok ? theme.border : theme.borderSubtle
-                        border.width: 1
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 7
-
-                            Rectangle {
-                                width: 7
-                                height: 7
-                                radius: 3.5
-                                color: modelData.ok ? theme.success : theme.textMuted
-                            }
-
-                            Label {
-                                Layout.fillWidth: true
-                                text: modelData.label
-                                elide: Text.ElideRight
-                                font.pixelSize: 11
-                                font.weight: modelData.ok ? Font.Medium : Font.Normal
-                                color: modelData.ok ? theme.textPrimary : theme.textSecondary
-                            }
-                        }
-                    }
                 }
             }
 
@@ -275,170 +242,223 @@ Item {
                 }
             }
 
-            // iPhone checklist
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: guideCol.implicitHeight + 18
-                radius: theme.smallRadius
-                color: theme.surface
-                border.color: theme.borderSubtle
-                border.width: 1
-
-                ColumnLayout {
-                    id: guideCol
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 4
-
-                    Label {
-                        text: qsTr("On your iPhone")
-                        font.pixelSize: 12
-                        font.weight: Font.DemiBold
-                        color: theme.textPrimary
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        text: qsTr("1. Open Settings → Bluetooth on your iPhone, then click Connect below.\n2. Tap (i) next to this computer under My Devices.\n3. Enable Show Notifications and Sync Contacts (All Contacts).")
-                        font.pixelSize: 12
-                        color: theme.textSecondary
-                    }
-                }
-            }
-
-            // Device list header
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-
-                Label {
-                    Layout.fillWidth: true
-                    text: qsTr("Bluetooth Devices")
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: 0.4
-                    color: theme.textSecondary
-                }
-
-                ActionButton {
-                    text: backend.scanning ? qsTr("Stop scan") : qsTr("Scan")
-                    iconName: "bluetooth"
-                    buttonHeight: 28
-                    onClicked: backend.toggleScanning()
-                }
-
-                ActionButton {
-                    text: qsTr("Refresh")
-                    iconName: "refresh"
-                    buttonHeight: 28
-                    onClicked: backend.refreshDevices()
-                }
-            }
-
-            FilterInput {
-                Layout.fillWidth: true
-                placeholderText: qsTr("Filter devices (e.g. iPhone)…")
-                text: backend.deviceSearchQuery
-                onTextChanged: backend.deviceSearchQuery = text
-            }
-
-            // Bluetooth devices list
-            Rectangle {
+            // Guided setup: four steps that follow what the iPhone has actually done.
+            ScrollView {
+                id: stepsScroll
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: theme.smallRadius
-                color: theme.sidebar
-                border.color: theme.borderSubtle
-                border.width: 1
+                contentWidth: availableWidth
+                clip: true
+                ScrollBar.vertical: ThinScrollBar {}
 
-                ListView {
-                    id: devList
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    clip: true
-                    model: backend.devices
-                    spacing: 4
-                    ScrollBar.vertical: ThinScrollBar {}
+                ColumnLayout {
+                    width: stepsScroll.availableWidth
+                    spacing: 18
 
-                    delegate: Rectangle {
-                        required property string address
-                        required property string name
-                        required property bool paired
-                        required property bool connected
-                        required property bool isApple
-                        required property bool isSelected
+                    SetupStep {
+                        number: 1
+                        title: qsTr("Pair your iPhone")
+                        done: sheet.paired
+                        current: !sheet.paired
+                        attention: backend.pairingStale
+                        waiting: backend.targetAddress.length > 0
+                        summary: sheet.paired ? qsTr("Connected to %1").arg(backend.targetName)
+                               : backend.pairingStale ? qsTr("Your iPhone has forgotten this computer. Click Pair again below; it takes a few seconds.")
+                               : backend.targetAddress.length > 0 ? backend.diagnostic
+                               : qsTr("On the iPhone, open <b>Settings › Bluetooth</b> and keep it open. Then pick your iPhone here.")
 
-                        width: devList.width
-                        height: 54
-                        radius: theme.smallRadius
-                        color: isSelected ? theme.selection : theme.surface
-                        border.color: isSelected ? theme.accent : theme.borderSubtle
-                        border.width: 1
-
-                        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                        ActionButton {
+                            visible: backend.pairingStale
+                            text: qsTr("Pair again")
+                            iconName: "bluetooth"
+                            primary: true
+                            onClicked: backend.chooseDevice(backend.targetAddress, backend.targetName)
+                        }
 
                         RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 10
-                            spacing: 10
+                            Layout.fillWidth: true
+                            visible: !backend.pairingStale
+                            spacing: 8
 
-                            Image {
-                                Layout.preferredWidth: 16
-                                Layout.preferredHeight: 16
-                                fillMode: Image.PreserveAspectFit
-                                sourceSize.width: 32
-                                sourceSize.height: 32
-                                smooth: true
-                                source: "image://icon/" + (isApple ? "phone" : "bluetooth") + "/" +
-                                        theme.hex(isSelected ? theme.accent : theme.textSecondary)
-                            }
-
-                            ColumnLayout {
+                            FilterInput {
                                 Layout.fillWidth: true
-                                spacing: 2
-
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: name
-                                    elide: Text.ElideRight
-                                    font.pixelSize: 13
-                                    font.weight: Font.Medium
-                                    color: theme.textPrimary
-                                }
-
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: qsTr("%1 · %2").arg(address).arg(
-                                              connected ? qsTr("Connected")
-                                            : paired ? qsTr("Paired")
-                                            : qsTr("Not paired"))
-                                    elide: Text.ElideRight
-                                    font.pixelSize: 11
-                                    font.family: theme.monoFontFamily
-                                    color: theme.textMuted
-                                }
+                                placeholderText: qsTr("Filter devices…")
+                                text: backend.deviceSearchQuery
+                                onTextChanged: backend.deviceSearchQuery = text
                             }
 
                             ActionButton {
-                                text: isSelected ? qsTr("Reconnect") : qsTr("Connect")
-                                primary: !isSelected && isApple
+                                text: backend.scanning ? qsTr("Stop") : qsTr("Scan")
+                                iconName: "bluetooth"
+                                spinning: backend.scanning
                                 buttonHeight: 32
-                                onClicked: backend.chooseDevice(address, name)
+                                onClicked: backend.toggleScanning()
                             }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 200
+                            visible: !backend.pairingStale
+                            radius: theme.smallRadius
+                            color: theme.sidebar
+                            border.color: theme.borderSubtle
+                            border.width: 1
+
+                            ListView {
+                                id: devList
+                                anchors.fill: parent
+                                anchors.margins: 4
+                                clip: true
+                                model: backend.devices
+                                spacing: 4
+                                ScrollBar.vertical: ThinScrollBar {}
+
+                                delegate: Rectangle {
+                                    required property string address
+                                    required property string name
+                                    required property bool paired
+                                    required property bool connected
+                                    required property bool isApple
+                                    required property bool isSelected
+
+                                    width: devList.width
+                                    height: 50
+                                    radius: theme.smallRadius
+                                    color: isSelected ? theme.selection : theme.surface
+                                    border.color: isSelected ? theme.accent : theme.borderSubtle
+                                    border.width: 1
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 8
+                                        spacing: 10
+
+                                        Image {
+                                            Layout.preferredWidth: 16
+                                            Layout.preferredHeight: 16
+                                            fillMode: Image.PreserveAspectFit
+                                            sourceSize.width: 32
+                                            sourceSize.height: 32
+                                            smooth: true
+                                            source: "image://icon/" + (isApple ? "phone" : "bluetooth") + "/" +
+                                                    theme.hex(isSelected ? theme.accent : theme.textSecondary)
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+
+                                            Label {
+                                                Layout.fillWidth: true
+                                                text: name
+                                                elide: Text.ElideRight
+                                                font.pixelSize: 13
+                                                font.weight: Font.Medium
+                                                color: theme.textPrimary
+                                            }
+
+                                            Label {
+                                                Layout.fillWidth: true
+                                                text: connected ? qsTr("Connected") : paired ? qsTr("Paired") : qsTr("Not paired")
+                                                elide: Text.ElideRight
+                                                font.pixelSize: 11
+                                                color: theme.textMuted
+                                            }
+                                        }
+
+                                        ActionButton {
+                                            text: isSelected ? qsTr("Reconnect") : qsTr("Connect")
+                                            primary: !isSelected
+                                            buttonHeight: 30
+                                            onClicked: backend.chooseDevice(address, name)
+                                        }
+                                    }
+                                }
+
+                                Label {
+                                    anchors.centerIn: parent
+                                    width: parent.width - 32
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.WordWrap
+                                    visible: devList.count === 0
+                                    text: backend.scanning ? qsTr("Looking for phones… Keep Settings › Bluetooth open on the iPhone.")
+                                                           : qsTr("No phones found. Click Scan with Settings › Bluetooth open on the iPhone.")
+                                    color: theme.textMuted
+                                    font.pixelSize: 12
+                                }
+                            }
+                        }
+
+                        CheckBox {
+                            visible: !backend.pairingStale
+                            text: qsTr("Show all Bluetooth devices")
+                            checked: backend.showAllDevices
+                            font.pixelSize: 11
+                            padding: 0
+                            onToggled: backend.showAllDevices = checked
+                            MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: Qt.PointingHandCursor }
                         }
                     }
 
-                    Label {
-                        anchors.centerIn: parent
-                        width: parent.width - 32
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        visible: devList.count === 0
-                        text: qsTr("No Bluetooth devices found. Click Scan to discover your iPhone.")
-                        color: theme.textMuted
-                        font.pixelSize: 12
+                    SetupStep {
+                        number: 2
+                        title: qsTr("Messages")
+                        done: backend.mapConnected
+                        current: sheet.paired && !backend.mapConnected
+                        attention: backend.mapRefusedBusy
+                        waiting: true
+                        summary: backend.mapConnected ? qsTr("Your messages come through.")
+                               : backend.mapRefusedBusy ? backend.diagnostic
+                               : qsTr("On the iPhone: <b>Settings › Bluetooth</b> › tap <b>(i)</b> next to “%1” › turn on <b>Show Notifications</b>.").arg(backend.computerName)
+                    }
+
+                    SetupStep {
+                        number: 3
+                        title: qsTr("Contacts")
+                        done: backend.pbapConnected
+                        current: backend.mapConnected && !backend.pbapConnected
+                        waiting: true
+                        summary: backend.pbapConnected ? (backend.contactCount > 0 ? qsTr("%n contacts", "", backend.contactCount)
+                                                                                   : qsTr("Names instead of phone numbers."))
+                               : qsTr("Same screen on the iPhone: turn on <b>Sync Contacts</b>, so Blue shows names instead of numbers.")
+                    }
+
+                    SetupStep {
+                        number: 4
+                        title: qsTr("Group chats")
+                        optional: true
+                        done: backend.groupChatsState === "ok"
+                        current: backend.mapConnected && backend.groupChatsState !== "ok"
+                        attention: backend.groupChatsState === "silenced" || backend.groupChatsState === "noPreviews"
+                        waiting: backend.groupChatsState === "off"
+                        summary: backend.groupChatsState === "ok" ? qsTr("Group messages land in their group.")
+                               : backend.groupChatsState === "silenced"
+                                 ? qsTr("The iPhone hasn't sent notifications for the last few messages, so Blue can't tell which group they're from. Check that <b>Focus</b> or Do Not Disturb is off and that <b>Settings › Notifications › Messages</b> is on.")
+                               : backend.groupChatsState === "noPreviews"
+                                 ? qsTr("The iPhone's notifications arrive without the message text, so Blue can't match them. On the iPhone: <b>Settings › Notifications › Show Previews › Always</b>.")
+                               : qsTr("The iPhone only says which group a message is in through its notifications. Go back to <b>Settings › Bluetooth</b> on the iPhone: a <b>second “%1”</b> shows up. Tap it, tap <b>Pair</b>, then <b>Allow</b> notifications. Without this, group messages land in the sender's own chat.").arg(backend.computerName)
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        visible: sheet.allDone
+                        implicitHeight: doneLabel.implicitHeight + 18
+                        radius: theme.smallRadius
+                        color: theme.surface
+                        border.color: theme.success
+                        border.width: 1
+
+                        Label {
+                            id: doneLabel
+                            anchors.fill: parent
+                            anchors.margins: 9
+                            wrapMode: Text.WordWrap
+                            text: qsTr("All set. Blue keeps the connection going on its own from now on.")
+                            font.pixelSize: 12
+                            color: theme.textPrimary
+                        }
                     }
                 }
             }

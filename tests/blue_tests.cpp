@@ -64,6 +64,7 @@ public:
             emit sendFinished(requestId, QStringLiteral("sent"), {});
     }
     void markMessageRead(const QString &mapHandle) override { markedReadHandles.append(mapHandle); }
+    void setAncsConnected(bool on) { m_status.ancsConnected = on; emit statusChanged(); }
     void showDesktopNotification(const QString &title, const QString &body, const QString &,
                                  const QString &iconPath = {}) override {
         lastNotifTitle = title;
@@ -583,6 +584,65 @@ private slots:
         QVERIFY(backend.activeThreadGroupConfirmed());
         QVERIFY(backend.sendText("On my way!"));
         QCOMPARE(transport.lastRecipients, QStringList({"+46705550142", "nora@example.org"}));
+    }
+
+    void lateNotificationStillFilesIntoGroup() {
+        QTemporaryDir dir;
+        FakeTransport transport;
+        blue::Backend backend(dir.filePath("late.db"), &transport);
+        backend.setWindowFocused(false);
+        QCOMPARE(backend.groupChatsState(), QString("ok"));
+
+        // The message comes first, its notification a moment later.
+        blue::IncomingMessage inMsg;
+        inMsg.mapHandle = "late-1";
+        inMsg.senderAddress = "+46705550142";
+        inMsg.body = "Dinner at 7?";
+        inMsg.timestampMs = QDateTime::currentMSecsSinceEpoch();
+        transport.injectIncoming(inMsg);
+
+        blue::AncsNotification n;
+        n.uid = 9;
+        n.appId = "com.apple.MobileSMS";
+        n.title = "Caroline";
+        n.subtitle = "Family";
+        n.message = "Dinner at 7?";
+        n.receivedMs = QDateTime::currentMSecsSinceEpoch();
+        QTest::qWait(300);
+        transport.injectAncs(n);
+
+        QTRY_VERIFY_WITH_TIMEOUT((backend.selectThread("group:named:Family"), backend.activeThreadIsGroup()), 5000);
+        QCOMPARE(backend.activeThreadTitle(), QString("Family"));
+    }
+
+    void groupChatsStateExplainsWhatIsWrong() {
+        QTemporaryDir dir;
+        FakeTransport transport;
+        blue::Backend backend(dir.filePath("state.db"), &transport);
+        backend.setWindowFocused(false);
+
+        // Three live messages in a row without any iPhone notification: silenced.
+        for (int i = 0; i < 3; ++i) {
+            blue::IncomingMessage m;
+            m.mapHandle = QStringLiteral("quiet-%1").arg(i);
+            m.senderAddress = "+46705550142";
+            m.body = QStringLiteral("No notification %1").arg(i);
+            m.timestampMs = QDateTime::currentMSecsSinceEpoch();
+            transport.injectIncoming(m);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(backend.groupChatsState(), QString("silenced"), 6000);
+
+        // Notifications without text (Show Previews: Never).
+        blue::AncsNotification n;
+        n.uid = 11;
+        n.appId = "com.apple.MobileSMS";
+        n.title = "Maja Lind";
+        n.receivedMs = QDateTime::currentMSecsSinceEpoch();
+        transport.injectAncs(n);
+        QCOMPARE(backend.groupChatsState(), QString("noPreviews"));
+
+        transport.setAncsConnected(false);
+        QCOMPARE(backend.groupChatsState(), QString("off"));
     }
 
     void themeFallsBackAndReadsAccent() {

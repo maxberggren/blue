@@ -56,6 +56,9 @@ bool looksLikeAppleDevice(const QVariantMap &props) {
     const QString name = props.value("Name").toString() + " " + props.value("Alias").toString();
     if (name.contains("iPhone", Qt::CaseInsensitive) || name.contains("iPad", Qt::CaseInsensitive))
         return true;
+    // A phone renamed to e.g. "Max lur" still reports the phone device class.
+    if (props.value("Icon").toString() == QLatin1String("phone"))
+        return true;
     const QStringList uuids = props.value("UUIDs").toStringList();
     for (const QString &u : uuids) {
         const QString lower = u.toLower();
@@ -293,8 +296,13 @@ void BluezTransport::updateDiagnostic() {
     }
     if (!m_status.classicConnected) {
         const QString targetPath = devicePathForAddress(m_status.targetAddress);
-        if (!targetPath.isEmpty() && !m_deviceByPath.value(targetPath).paired) {
-            m_status.diagnostic = tr("%1 is not paired (Bluetooth bond missing). Open Setup (S) and click Connect to pair permanently.")
+        if (targetPath.isEmpty()) {
+            m_status.diagnostic = tr("Keep Settings › Bluetooth open on the iPhone, then pick %1 in Setup (S) to pair.")
+                                      .arg(m_status.targetName.isEmpty() ? m_status.targetAddress : m_status.targetName);
+            return;
+        }
+        if (!m_deviceByPath.value(targetPath).paired) {
+            m_status.diagnostic = tr("%1 isn't paired with this computer. Open Setup (S) and click Connect next to it.")
                                       .arg(m_status.targetName.isEmpty() ? m_status.targetAddress : m_status.targetName);
             return;
         }
@@ -303,16 +311,17 @@ void BluezTransport::updateDiagnostic() {
                                      "Open Setup (S) and click Connect on your iPhone to pair again.");
             return;
         }
-        m_status.diagnostic = tr("Waiting for %1 over Bluetooth. Ensure Bluetooth is on and the phone is in range.")
+        m_status.diagnostic = tr("Can't reach %1. Make sure Bluetooth is on on the iPhone and that it's nearby.")
                                   .arg(m_status.targetName.isEmpty() ? m_status.targetAddress : m_status.targetName);
         return;
     }
     if (m_status.mapRefusedBusy) {
-        m_status.diagnostic = tr("iPhone refused Messages (MAP): another computer may already hold its Bluetooth Messages session.");
+        m_status.diagnostic = tr("Messages is in use by another computer (maybe Blue on another of your machines). The iPhone only allows one at a time: quit Blue there and Blue here takes over.");
         return;
     }
     if (!m_status.mapConnected) {
-        m_status.diagnostic = tr("Connected to iPhone, waiting for Messages (MAP). On your iPhone open Settings → Bluetooth → (i) → enable Show Notifications & Sync Contacts.");
+        m_status.diagnostic = tr("Connected, waiting for Messages. On the iPhone: Settings › Bluetooth › (i) next to “%1” › turn on Show Notifications.")
+                                  .arg(m_status.adapterName.isEmpty() ? tr("this computer") : m_status.adapterName);
         return;
     }
     m_status.diagnostic.clear();
@@ -350,6 +359,7 @@ void BluezTransport::parseManagedObjects(const DBusManagedObjectMap &objects) {
         if (ifaces.contains("org.bluez.Adapter1") && m_adapterPath.isEmpty()) {
             m_adapterPath = path;
             m_status.adapterPowered = ifaces.value("org.bluez.Adapter1").value("Powered").toBool();
+            m_status.adapterName = ifaces.value("org.bluez.Adapter1").value("Alias").toString();
             m_status.scanning = ifaces.value("org.bluez.Adapter1").value("Discovering").toBool();
         }
         if (ifaces.contains("org.bluez.Device1")) {
@@ -1713,6 +1723,8 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
             m_status.adapterPowered = changed.value("Powered").toBool();
         if (changed.contains("Discovering"))
             m_status.scanning = changed.value("Discovering").toBool();
+        if (changed.contains("Alias"))
+            m_status.adapterName = changed.value("Alias").toString();
         updateDiagnostic();
         emit statusChanged();
         return;

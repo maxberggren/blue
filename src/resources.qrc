@@ -2,6 +2,7 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="SetupSheet.qml">SetupSheet.qml</file>
+        <file alias="SetupStep.qml">SetupStep.qml</file>
         <file alias="NewChatSheet.qml">NewChatSheet.qml</file>
         <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
         <file alias="IconButton.qml">IconButton.qml</file>

@@ -686,10 +686,11 @@ GroupMatch GroupCorrelator::matchIncoming(const QString &body, qint64 nowMs) {
 
     const AncsNotification matched = m_pending.takeAt(matchIdx);
     const QString subtitle = canonicalGroupText(matched.subtitle);
-    if (subtitle.isEmpty())
-        return {};
-
     GroupMatch out;
+    out.notificationSeen = true;
+    if (subtitle.isEmpty())
+        return out;
+
     out.matched = true;
     const QStringList unnamed = parseUnnamedParticipants(subtitle);
     if (!unnamed.isEmpty()) {

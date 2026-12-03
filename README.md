@@ -44,18 +44,18 @@ inputs.blue.url = "github:maxberggren/blue";
 services.blue-messages.enable = true;
 ```
 
-Then pair your iPhone:
+Then open Blue from your app launcher. On first launch it opens **Set up your iPhone**, which
+walks you through four steps and ticks each one off the moment the iPhone has done its part:
 
-1. Open Blue from your app launcher, press `S`, click **Scan** and pick your iPhone.
-2. On the iPhone open **Settings → Bluetooth → (i)** next to this computer and turn on
-   **Show Notifications** and **Sync Contacts**.
-3. For group chats: with Blue open, look in **Settings → Bluetooth** on the iPhone for a *second*
-   entry with this computer's name. Tap it, pair, and allow notifications. iOS only tells which
-   group a message belongs to in its notifications. Without this step, group messages land in the
-   sender's own conversation.
+1. **Pair**: open **Settings → Bluetooth** on the iPhone, then click **Connect** next to it in Blue.
+2. **Messages**: on the iPhone tap **(i)** next to this computer and turn on **Show Notifications**.
+3. **Contacts**: on the same screen turn on **Sync Contacts**.
+4. **Group chats** (optional): a *second* entry with this computer's name shows up in the iPhone's
+   Bluetooth list. Tap it, pair, and allow notifications. iOS only says which group a message is in
+   through its notifications; without this step, group messages land in the sender's own chat.
 
-If the iPhone was removed from the computer's list (or the computer from the iPhone's), just click
-**Connect** in Blue's Setup again; Blue clears the old pairing and pairs fresh.
+If something breaks later (the iPhone forgot this computer, Focus mode is hiding notifications,
+another computer holds the Messages connection), Blue says so in the sidebar and Setup shows what to do.
 
 Something not working? Press `S` in Blue or run `blue-messages doctor`; both show what's missing with
 the command to fix it.

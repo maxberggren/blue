@@ -52,6 +52,7 @@ struct AncsNotification {
 
 struct GroupMatch {
     bool matched = false;
+    bool notificationSeen = false; // the iPhone sent a notification for this message (group or not)
     bool isUnnamedGroup = false;
     QString groupKey;      // canonical key for storage
     QString displayTitle;  // group name or "Alice, Bob"

@@ -33,6 +33,12 @@ class Backend : public QObject {
     Q_PROPERTY(bool syncingContacts READ syncingContacts NOTIFY statusChanged)
     Q_PROPERTY(QString contactsSyncStatus READ contactsSyncStatus NOTIFY contactsSyncStatusChanged)
     Q_PROPERTY(bool ancsConnected READ ancsConnected NOTIFY statusChanged)
+    // "ok", "off" (no notification link), "silenced" (link up but the iPhone sends no
+    // Messages notifications), "noPreviews" (notifications arrive without text).
+    Q_PROPERTY(QString groupChatsState READ groupChatsState NOTIFY groupChatsStateChanged)
+    Q_PROPERTY(QString computerName READ computerName NOTIFY statusChanged)
+    Q_PROPERTY(bool pairingStale READ pairingStale NOTIFY statusChanged)
+    Q_PROPERTY(bool showAllDevices READ showAllDevices WRITE setShowAllDevices NOTIFY showAllDevicesChanged)
     Q_PROPERTY(bool scanning READ scanning NOTIFY statusChanged)
     Q_PROPERTY(QString targetAddress READ targetAddress NOTIFY statusChanged)
     Q_PROPERTY(QString targetName READ targetName NOTIFY statusChanged)
@@ -101,6 +107,11 @@ public:
     QString contactsSyncStatus() const { return m_contactsSyncStatus; }
     bool ancsConnected() const { return currentStatus().ancsConnected; }
     bool scanning() const { return currentStatus().scanning; }
+    QString groupChatsState() const;
+    QString computerName() const;
+    bool pairingStale() const { return currentStatus().pairingStale; }
+    bool showAllDevices() const { return m_showAllDevices; }
+    void setShowAllDevices(bool on);
     QString targetAddress() const { return currentStatus().targetAddress; }
     QString targetName() const { return currentStatus().targetName; }
     QString diagnostic() const { return currentStatus().diagnostic; }
@@ -216,6 +227,8 @@ signals:
     void searchQueryChanged();
     void contactSearchQueryChanged();
     void deviceSearchQueryChanged();
+    void groupChatsStateChanged();
+    void showAllDevicesChanged();
     void dataChanged();
     void settingsChanged();
     void noticeChanged();
@@ -234,6 +247,7 @@ private:
     void setNotice(const QString &text, int clearAfterMs = 6000);
 
     void onIncomingMessage(const IncomingMessage &msg);
+    void processIncomingMessage(const IncomingMessage &msg, bool mayWaitForNotification);
     void onMessageReadExternally(const QString &mapHandle);
     void onAncsNotification(const AncsNotification &notif);
     void onContactsSynced(const QVector<ContactRecord> &contacts);
@@ -260,6 +274,9 @@ private:
     QString m_searchQuery;
     QString m_contactSearchQuery;
     QString m_deviceSearchQuery;
+    bool m_showAllDevices = false;
+    int m_unnotifiedStreak = 0;      // consecutive live messages with no iPhone notification
+    bool m_notificationsWithoutText = false;
     bool m_notificationsEnabled = true;
     bool m_sidebarCollapsed = false;
     int m_sidebarWidth = 300;

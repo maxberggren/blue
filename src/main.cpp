@@ -437,7 +437,16 @@ int cmdDoctor(int argc, char **argv) {
         // sender's direct conversation.
         if (phone.ok) {
             pf::SystemCheck groups{QStringLiteral("groups"), QStringLiteral("Group chats (iPhone notifications)"), true, false, {}, {}};
-            if (reply->value("ancsConnected").toBool()) {
+            const QString state = reply->value("groupChatsState").toString();
+            if (state == QLatin1String("silenced")) {
+                groups.warning = true;
+                groups.detail = QStringLiteral("Connected, but the iPhone sent no notification for the last few messages");
+                groups.fix = QStringLiteral("On the iPhone: turn off Focus / Do Not Disturb and check Settings > Notifications > Messages is on.");
+            } else if (state == QLatin1String("noPreviews")) {
+                groups.warning = true;
+                groups.detail = QStringLiteral("Connected, but notifications arrive without the message text");
+                groups.fix = QStringLiteral("On the iPhone: Settings > Notifications > Show Previews > Always.");
+            } else if (reply->value("ancsConnected").toBool()) {
                 groups.detail = QStringLiteral("Connected");
             } else {
                 groups.warning = true;
@@ -542,6 +551,7 @@ int cmdStatus(int argc, char **argv) {
         o["mapConnected"] = backend.mapConnected();
         o["pbapConnected"] = backend.pbapConnected();
         o["ancsConnected"] = backend.ancsConnected();
+        o["groupChatsState"] = backend.groupChatsState();
         o["targetAddress"] = backend.targetAddress();
         o["targetName"] = backend.targetName();
         o["statusSummary"] = backend.statusSummary();
@@ -1066,7 +1076,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     useColorEmojiFont();
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.2.23");
+    app.setApplicationVersion("0.2.24");
     // The Wayland app_id must match the installed .desktop file for the dock icon.
     app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
                                ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue-messages"));

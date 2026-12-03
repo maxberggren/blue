@@ -11,6 +11,8 @@
 #include <QLocale>
 #include <QMimeData>
 #include <QStandardPaths>
+#include <QSysInfo>
+#include <QTimer>
 #include <QUrl>
 #include <QUuid>
 #include <cmath>
@@ -73,6 +75,7 @@ Backend::Backend(const QString &dbPath, Transport *customTransport, QObject *par
     connect(m_transport, &Transport::messageReceived, this, &Backend::onIncomingMessage);
     connect(m_transport, &Transport::messageReadExternally, this, &Backend::onMessageReadExternally);
     connect(m_transport, &Transport::ancsNotificationReceived, this, &Backend::onAncsNotification);
+    connect(this, &Backend::statusChanged, this, &Backend::groupChatsStateChanged);
     connect(m_transport, &Transport::contactsSynced, this, &Backend::onContactsSynced);
     connect(m_transport, &Transport::sendFinished, this, &Backend::onSendFinished);
     connect(m_transport, &Transport::notificationActivated, this, [this](const QString &threadKey) {
@@ -334,11 +337,46 @@ void Backend::setDeviceSearchQuery(const QString &q) {
     reloadDevices();
 }
 
+QString Backend::groupChatsState() const {
+    const TransportStatus st = currentStatus();
+    if (!st.mapConnected)
+        return {};
+    if (!st.ancsConnected)
+        return QStringLiteral("off");
+    if (m_notificationsWithoutText)
+        return QStringLiteral("noPreviews");
+    // A message read on the phone itself gets no notification, so only call it
+    // after several in a row.
+    if (m_unnotifiedStreak >= 3)
+        return QStringLiteral("silenced");
+    return QStringLiteral("ok");
+}
+
+QString Backend::computerName() const {
+    const QString name = currentStatus().adapterName.trimmed();
+    return name.isEmpty() ? QSysInfo::machineHostName() : name;
+}
+
+void Backend::setShowAllDevices(bool on) {
+    if (m_showAllDevices == on)
+        return;
+    m_showAllDevices = on;
+    emit showAllDevicesChanged();
+    reloadDevices();
+}
+
 void Backend::reloadDevices() {
     if (m_demoMode || !m_transport)
         return;
     const QString q = m_deviceSearchQuery.trimmed();
     QVector<BluetoothDeviceInfo> all = m_transport->devices();
+    if (!m_showAllDevices) {
+        // Setup is about finding a phone: hide TVs, monitors and headphones.
+        const QString target = targetAddress();
+        all.erase(std::remove_if(all.begin(), all.end(), [&](const BluetoothDeviceInfo &d) {
+            return !d.isAppleLikely && d.address != target;
+        }), all.end());
+    }
     if (!q.isEmpty()) {
         QVector<BluetoothDeviceInfo> filtered;
         for (const auto &d : all) {
@@ -928,9 +966,22 @@ void Backend::resetAvatarForThread(const QString &threadKey) {
 
 void Backend::onAncsNotification(const AncsNotification &notif) {
     m_correlator.recordNotification(notif);
+    if (notif.appId == QLatin1String("com.apple.MobileSMS")) {
+        // "Show Previews: Never" sends notifications with no text, which can't be
+        // matched to messages.
+        const bool withoutText = notif.message.trimmed().isEmpty();
+        if (withoutText != m_notificationsWithoutText) {
+            m_notificationsWithoutText = withoutText;
+            emit groupChatsStateChanged();
+        }
+    }
 }
 
 void Backend::onIncomingMessage(const IncomingMessage &msg) {
+    processIncomingMessage(msg, true);
+}
+
+void Backend::processIncomingMessage(const IncomingMessage &msg, bool mayWaitForNotification) {
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     QString senderAddr = normalizeAddress(msg.senderAddress);
     // A tapback text reveals which of several same-number contacts the iPhone shows.
@@ -951,7 +1002,24 @@ void Backend::onIncomingMessage(const IncomingMessage &msg) {
     bool isGroup = false;
     QStringList replyAddresses;
 
+    const bool liveWithNotifications = !msg.fromBackfill && ancsConnected();
     const GroupMatch grp = msg.fromBackfill ? GroupMatch{} : m_correlator.matchIncoming(msg.body, nowMs);
+    if (liveWithNotifications && !grp.notificationSeen && mayWaitForNotification) {
+        // The iPhone's notification (the only place it says which group a message is
+        // in) can arrive just after the message itself. Give it a moment rather than
+        // filing a group message under the sender.
+        QTimer::singleShot(2500, this, [this, msg] { processIncomingMessage(msg, false); });
+        return;
+    }
+    if (liveWithNotifications) {
+        const int streak = grp.notificationSeen ? 0 : m_unnotifiedStreak + 1;
+        if (streak != m_unnotifiedStreak) {
+            const QString before = groupChatsState();
+            m_unnotifiedStreak = streak;
+            if (groupChatsState() != before)
+                emit groupChatsStateChanged();
+        }
+    }
     if (grp.matched) {
         isGroup = true;
         threadKey = grp.groupKey;

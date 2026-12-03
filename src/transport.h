@@ -44,6 +44,7 @@ struct TransportStatus {
     bool scanning = false;
     QString targetAddress;
     QString targetName;
+    QString adapterName;        // this computer's Bluetooth name, as the iPhone lists it
     QString diagnostic; // Actionable error or next step when something is missing
 };
 

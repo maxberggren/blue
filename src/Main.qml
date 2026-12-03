@@ -62,6 +62,9 @@ ApplicationWindow {
     // Start ready to type: focus the message box once the window is up
     // (not when the setup sheet is showing or there's no conversation yet).
     Component.onCompleted: Qt.callLater(function() {
+        // First run: nothing to show until a phone is paired, so start there.
+        if (!backend.demoMode && backend.targetAddress.length === 0)
+            win.setupVisible = true
         if (backend.activeThreadKey.length > 0 && !win.setupVisible && !win.newChatVisible)
             composer.forceActiveFocus()
     })
@@ -1397,11 +1400,13 @@ ApplicationWindow {
                                 Label {
                                     // Without the iPhone's notifications (ANCS) Blue can't tell group
                                     // messages apart, so they'd land in the sender's direct chat.
-                                    readonly property bool groupsOff: backend.mapConnected && !backend.ancsConnected
+                                    readonly property bool groupsOff: backend.groupChatsState.length > 0
+                                                                      && backend.groupChatsState !== "ok"
                                                                       && !backend.syncingContacts
                                     Layout.fillWidth: true
                                     text: backend.syncingContacts ? qsTr("Syncing contacts…")
-                                        : groupsOff ? qsTr("Group chats off – fix")
+                                        : groupsOff ? (backend.groupChatsState === "off" ? qsTr("Group chats off – fix")
+                                                                                         : qsTr("Group chats need attention – fix"))
                                         : backend.statusSummary
                                     elide: Text.ElideRight
                                     font.pixelSize: 11
@@ -1420,7 +1425,9 @@ ApplicationWindow {
                                     }
                                     ToolTip.visible: groupsOff && groupsFix.containsMouse
                                     ToolTip.delay: 400
-                                    ToolTip.text: qsTr("iPhone notifications aren't connected, so group messages land in the sender's own chat. On the iPhone: open Settings › Bluetooth, tap the second entry with this computer's name and allow notifications.")
+                                    ToolTip.text: backend.groupChatsState === "off"
+                                        ? qsTr("Blue can't tell group messages apart yet, so they land in the sender's own chat. Click to finish setting up group chats.")
+                                        : qsTr("The iPhone isn't sending the notifications Blue uses to tell group messages apart. Click to see what to change.")
                                 }
                             }
 

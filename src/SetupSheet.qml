@@ -290,7 +290,6 @@ Item {
                             ActionButton {
                                 text: backend.scanning ? qsTr("Stop") : qsTr("Scan")
                                 iconName: "bluetooth"
-                                spinning: backend.scanning
                                 buttonHeight: 32
                                 onClicked: backend.toggleScanning()
                             }

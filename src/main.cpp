@@ -58,6 +58,13 @@ void useColorEmojiFont() {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0) // older Qt picks the emoji font on its own
     if (!emoji.isEmpty())
         QFontDatabase::setApplicationEmojiFontFamilies(emoji);
+    // Math letters (𝗕𝗼𝗹𝗱, 𝕲𝖔𝖙𝖍𝖎𝖈, used by Remix) from a real math font, not the
+    // first monospace font fontconfig finds; closest to what an iPhone shows.
+    for (const char *name : {"STIX Two Math", "Noto Sans Math"})
+        if (families.contains(QLatin1String(name))) {
+            QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Common, QLatin1String(name));
+            break;
+        }
 #else
     Q_UNUSED(emoji);
 #endif

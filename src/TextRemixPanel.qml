@@ -34,6 +34,8 @@ Popup {
     padding: 0
     margins: 8
     modal: false
+    // Dims the chat behind, so the panel never reads as cutting a bubble in half.
+    dim: true
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     // Leaves the Send button uncovered.
@@ -119,6 +121,11 @@ Popup {
     }
     exit: Transition {
         NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 80; easing.type: Easing.OutCubic }
+    }
+
+    Overlay.modeless: Rectangle {
+        color: theme.isLight ? "#33000000" : "#66000000"
+        Behavior on opacity { NumberAnimation { duration: 110 } }
     }
 
     background: Rectangle {
@@ -361,19 +368,28 @@ Popup {
                         clip: true
 
                         // Messages sticks to the bottom, like the real thing.
-                        IphoneScreen {
-                            id: screen
-                            readonly property real s: glass.width / width
-                            transformOrigin: Item.TopLeft
-                            scale: s
-                            // The phone's height: messages sit at the bottom and long ones
-                            // slide up under the header, like Messages.
-                            height: glass.height / s
+                        // Scroll (wheel or drag) to see the top of a tall message; it
+                        // starts at the bottom, like Messages.
+                        Flickable {
+                            id: phoneScroll
+                            anchors.fill: parent
+                            contentWidth: width
+                            contentHeight: Math.max(height, screen.height * screen.s)
+                            boundsBehavior: Flickable.StopAtBounds
                             clip: true
-                            dark: !theme.isLight
-                            contact: panel.contact.length > 0 ? panel.contact : "iPhone"
-                            incoming: panel.incoming
-                            text: panel.currentText
+                            onContentHeightChanged: contentY = Math.max(0, contentHeight - height)
+
+                            IphoneScreen {
+                                id: screen
+                                readonly property real s: glass.width / width
+                                transformOrigin: Item.TopLeft
+                                scale: s
+                                height: Math.max(implicitHeight, glass.height / s)
+                                dark: !theme.isLight
+                                contact: panel.contact.length > 0 ? panel.contact : "iPhone"
+                                incoming: panel.incoming
+                                text: panel.currentText
+                            }
                         }
 
                         // Dynamic Island
@@ -388,7 +404,9 @@ Popup {
 
                 Label {
                     Layout.alignment: Qt.AlignHCenter
-                    text: qsTr("How it looks in iPhone Messages")
+                    text: phoneScroll.contentHeight > phoneScroll.height + 4
+                          ? qsTr("How it looks in iPhone Messages · scroll to see it all")
+                          : qsTr("How it looks in iPhone Messages")
                     font.pixelSize: 10
                     color: theme.textMuted
                 }

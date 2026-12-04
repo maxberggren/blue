@@ -426,11 +426,15 @@ QVector<Line> layout(const QString &text, const Font &font, int gap, int spaceWi
         const QStringList words = para.split(' ', Qt::SkipEmptyParts);
         for (const QString &word : words) {
             QVector<Glyph> gs;
+            int letters = 0; // glyphs before any trailing punctuation
             QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, word);
             for (int start = 0, end; (end = int(graphemes.toNextBoundary())) > 0; start = end) {
                 const QString cluster = word.mid(start, end - start);
-                if (!cluster.trimmed().isEmpty() && cluster != QStringLiteral("\uFE0F"))
+                if (!cluster.trimmed().isEmpty() && cluster != QStringLiteral("\uFE0F")) {
                     gs.append(glyphForCluster(font, cluster));
+                    if (!cluster.at(0).isPunct())
+                        letters = int(gs.size());
+                }
             }
             int wordWidth = 0;
             for (int i = 0; i < gs.size(); ++i)
@@ -443,7 +447,15 @@ QVector<Line> layout(const QString &text, const Font &font, int gap, int spaceWi
             // A word too long for one line is cut into even pieces
             // (GRATTIS -> GRA / TT / IS, not GRA / TTI / S).
             QVector<int> breaks; // glyph indexes that start a new line
-            if (wordWidth > maxCols && !gs.isEmpty()) {
+            int lettersWidth = 0;
+            for (int i = 0; i < letters; ++i)
+                lettersWidth += gs[i].width() + (i ? gap : 0);
+            if (wordWidth > maxCols && letters > 0 && letters < gs.size() && lettersWidth <= maxCols) {
+                // "HEJ!" too wide: drop the "!" rather than split the word or
+                // spend a whole line of big letters on one stroke.
+                gs.resize(letters);
+                wordWidth = lettersWidth;
+            } else if (wordWidth > maxCols && !gs.isEmpty()) {
                 int fit = 0, used = 0;
                 for (const Glyph &g : gs) {
                     if (used + g.width() + (fit ? gap : 0) > maxCols && fit > 0)
@@ -499,7 +511,14 @@ QVector<QVector<int>> rasterize(const Line &line, int height, bool withAccentRow
 }
 
 QString emojiBanner(const QString &text, const QStringList &inks, const QString &bg, bool gapless, int maxCols) {
-    const auto lines = layout(text, smallFont(), gapless ? 0 : 1, 2, maxCols);
+    // Short text ("OK", "LOL") that fits on one line gets the taller 5x7
+    // letters, which read far better than the 3x5 ones.
+    int height = 7;
+    auto lines = layout(text, largeFont(), gapless ? 0 : 1, 2, maxCols);
+    if (lines.size() != 1) {
+        height = 5;
+        lines = layout(text, smallFont(), gapless ? 0 : 1, 2, maxCols);
+    }
     if (lines.isEmpty())
         return {};
     int width = 0;
@@ -509,7 +528,7 @@ QString emojiBanner(const QString &text, const QStringList &inks, const QString 
     for (int i = 0; i < lines.size(); ++i) {
         if (i > 0)
             out.append(bg.repeated(width)); // breathing room between lines
-        const auto grid = rasterize(lines[i], 5, lines[i].accents);
+        const auto grid = rasterize(lines[i], height, lines[i].accents);
         for (const auto &row : grid) {
             QString s;
             for (int c = 0; c < width; ++c) {
@@ -608,7 +627,16 @@ QString banner(const QString &text, const QString &style, int maxColumns) {
                 plain += c;
         }
         plain = plain.simplified();
-        return plain.isEmpty() ? QString() : brailleBanner(plain, maxColumns > 0 ? maxColumns : 20);
+        QString emoji;
+        QTextBoundaryFinder again(QTextBoundaryFinder::Grapheme, t);
+        for (int start = 0, end; (end = int(again.toNextBoundary())) > 0; start = end)
+            if (isEmojiCluster(t.mid(start, end - start)))
+                emoji += t.mid(start, end - start);
+        if (plain.isEmpty())
+            return emoji;
+        // Braille can't draw emoji: they follow the big letters instead.
+        const QString dots = brailleBanner(plain, maxColumns > 0 ? maxColumns : 20);
+        return emoji.isEmpty() ? dots : dots + QLatin1Char('\n') + emoji;
     }
     const int cols = maxColumns > 0 ? maxColumns : 11;
 
@@ -637,8 +665,7 @@ QString banner(const QString &text, const QString &style, int maxColumns) {
         return emojiBanner(t, {ink("🟦")}, QStringLiteral("🟨"), false, cols);
     if (style == QLatin1String("rainbow")) {
         // One colour per letter; no blue (it would vanish into the iMessage bubble).
-        if (!paint.isEmpty())
-            return emojiBanner(t, {paint}, QStringLiteral("⬜"), false, cols);
+        // Rainbow is its own paint: a leading emoji is just left out.
         return emojiBanner(t, {QStringLiteral("🟥"), QStringLiteral("🟧"), QStringLiteral("🟨"),
                                QStringLiteral("🟩"), QStringLiteral("🟪"), QStringLiteral("🟫")},
                            QStringLiteral("⬜"), false, cols);

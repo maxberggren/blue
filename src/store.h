@@ -109,6 +109,10 @@ public:
                                const QString &mapHandle,
                                bool *insertedOut = nullptr);
 
+    // A message first stored from the iPhone's cut-off listing preview gets its
+    // full text. Returns true when a stored body was completed.
+    bool completeTruncatedBody(const QString &mapHandle, const QString &fullBody);
+
     qint64 recordOutgoingMessage(const QString &threadKey,
                                  const QString &threadTitle,
                                  bool isGroup,

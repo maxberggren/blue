@@ -586,6 +586,24 @@ private slots:
         QCOMPARE(transport.lastRecipients, QStringList({"+46705550142", "nora@example.org"}));
     }
 
+    void cutOffPreviewGetsItsFullText() {
+        QTemporaryDir dir;
+        blue::Store store;
+        QVERIFY(store.open(dir.filePath("cut.db")));
+        const QString cut = QStringLiteral("Ja halt i backen, annars helt ok. Såg helt lugnt ut, men tror ");
+        const QString full = cut + QStringLiteral("att han saknar sina kompisar.");
+        bool inserted = false;
+        QVERIFY(store.recordIncomingMessage("addr:+46735826391", "Caroline", false, {"+46735826391"},
+                                            "+46735826391", "", cut, 1000, true, "h-cut", &inserted));
+        QVERIFY(inserted);
+        // A different text is never written over a stored one, nor a shorter one.
+        QVERIFY(!store.completeTruncatedBody("h-cut", QStringLiteral("Something else entirely, and longer than the cut text was")));
+        QVERIFY(!store.completeTruncatedBody("h-cut", cut.left(10)));
+        QVERIFY(store.completeTruncatedBody("h-cut", full));
+        QCOMPARE(store.listMessages("addr:+46735826391").last().body, full);
+        QVERIFY(!store.completeTruncatedBody("h-cut", full));
+    }
+
     void lateNotificationStillFilesIntoGroup() {
         QTemporaryDir dir;
         FakeTransport transport;

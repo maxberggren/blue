@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.31" date="2026-12-04">
+      <description><p>Long messages no longer get cut off. The iPhone shortens message previews to 128 bytes; Blue now always fetches the full text of anything that long, including messages that arrived while it was away, and completes messages it already stored cut off.</p></description>
+    </release>
     <release version="0.2.30" date="2026-12-04">
       <description><p>Blue reconnects to the iPhone after BlueZ gets stuck reporting a connection "In Progress" (for example overnight), instead of staying disconnected. Group chats no longer show as connected while the phone is gone.</p></description>
     </release>

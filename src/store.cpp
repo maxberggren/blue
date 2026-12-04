@@ -914,6 +914,23 @@ bool Store::ensureGroupThread(const QString &title, const QStringList &recipient
     return ok;
 }
 
+bool Store::completeTruncatedBody(const QString &mapHandle, const QString &fullBody) {
+    if (!m_db || mapHandle.isEmpty() || fullBody.isEmpty())
+        return false;
+    sqlite3_stmt *st = nullptr;
+    // Only ever lengthen, and only when the stored text is a prefix of the new one.
+    if (sqlite3_prepare_v2(m_db,
+                           "UPDATE messages SET body = ?2 WHERE map_handle = ?1 AND direction = 'in' "
+                           "AND length(body) < length(?2) AND substr(?2, 1, length(body)) = body",
+                           -1, &st, nullptr) != SQLITE_OK)
+        return false;
+    bindText(st, 1, mapHandle);
+    bindText(st, 2, fullBody);
+    const bool ok = sqlite3_step(st) == SQLITE_DONE && sqlite3_changes(m_db) > 0;
+    sqlite3_finalize(st);
+    return ok;
+}
+
 bool Store::recordIncomingMessage(const QString &threadKey,
                                   const QString &threadTitle,
                                   bool isGroup,

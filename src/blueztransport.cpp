@@ -1222,9 +1222,14 @@ void BluezTransport::handleMapMessageProperties(const QString &objPath, const QV
         return;
     }
 
-    // If the listing omitted the sender address or may have truncated a long
-    // subject, pull the full bMessage once via Message1.Get().
-    if (!fromBackfill && (msg.senderAddress.isEmpty() || msg.body.size() >= 180)) {
+    // The iPhone's listing cuts the subject at 128 bytes of UTF-8, so a subject
+    // near that length is probably a cut-off message: pull the full bMessage once
+    // via Message1.Get(). Backfilled messages too, or anything that arrived while
+    // Blue was away stays cut off for good.
+    const bool maybeCut = msg.body.toUtf8().size() >= 120 && !m_fullBodyFetched.contains(handle);
+    if ((!fromBackfill && msg.senderAddress.isEmpty()) || maybeCut) {
+        if (!handle.isEmpty())
+            m_fullBodyFetched.insert(handle);
         fetchFullBMessage(objPath, msg);
         return;
     }

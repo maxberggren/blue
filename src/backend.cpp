@@ -1056,8 +1056,14 @@ void Backend::processIncomingMessage(const IncomingMessage &msg, bool mayWaitFor
     m_store.recordIncomingMessage(threadKey, threadTitle, isGroup, replyAddresses,
                                   senderAddr, senderName, msg.body, msg.timestampMs,
                                   autoRead, msg.mapHandle, &inserted);
-    if (!inserted)
+    if (!inserted) {
+        // Already stored, maybe from a cut-off preview: keep the full text.
+        if (m_store.completeTruncatedBody(msg.mapHandle, msg.body)) {
+            reloadThreads();
+            reloadActiveMessages();
+        }
         return;
+    }
 
     if (msg.fromBackfill) {
         if (m_activeThreadKey.isEmpty() || threadKey == m_activeThreadKey)

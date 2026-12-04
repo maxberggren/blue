@@ -173,6 +173,7 @@ private:
     int m_backfillFailures = 0;
     qint64 m_lastBackfillMs = 0;
     QSet<QString> m_knownHandles;
+    QSet<QString> m_fullBodyFetched;   // handles whose complete bMessage was pulled this run
     QTimer m_inboxPollTimer;
     QTimer m_catchupTimer;
     QTimer m_sendWaitTimer;

@@ -66,6 +66,7 @@ Item {
                         items: [
                             { key: "Enter", desc: qsTr("Send message") },
                             { key: "Shift+Enter", desc: qsTr("Insert new line") },
+                            { key: "Ctrl+E", desc: qsTr("Remix text: styles and big letters") },
                             { key: "I", desc: qsTr("Focus message input") },
                             { key: "Ctrl+N / N", desc: qsTr("New conversation") },
                             { key: "Ctrl+Shift+P", desc: qsTr("Pin or unpin conversation") },

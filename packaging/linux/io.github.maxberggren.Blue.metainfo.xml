@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.32" date="2026-12-04">
+      <description><p>Remix: select text in the composer and press Ctrl+E for ten Unicode styles (bold, script, gothic, glitch, upside down, vaporwave and more) or big letters drawn with emoji or Braille, sized for an iPhone message bubble, with a live preview of how it will look in iPhone Messages.</p></description>
+    </release>
     <release version="0.2.31" date="2026-12-04">
       <description><p>Long messages no longer get cut off. The iPhone shortens message previews to 128 bytes; Blue now always fetches the full text of anything that long, including messages that arrived while it was away, and completes messages it already stored cut off.</p></description>
     </release>

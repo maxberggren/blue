@@ -10,6 +10,7 @@
 - **Contact sync & unification** via **PBAP** (`org.bluez.obex.PhonebookAccess1`, `vcard30`), merging phone numbers and Apple ID emails for the same contact into one conversation.
 - **Group chat names & participants** via BLE **ANCS** (`com.apple.MobileSMS` notifications).
 - **Native Qt 6 Quick / C++20 desktop UI**: follows your desktop's light/dark mode, accent colour and language (and the live Omarchy theme & Hyprland rounding on Omarchy), collapsible & resizable sidebar, `Ctrl++`/`Ctrl+-` UI zoom, deterministic frozen-smoke avatars with custom circular photo cropping & randomization, and 0 Hz idle CPU.
+- **Remix**: select text and press `Ctrl+E` for 10 Unicode styles (𝗕𝗼𝗹𝗱, 𝓢𝓬𝓻𝓲𝓹𝓽, 𝕲𝖔𝖙𝖍𝖎𝖈, Gl̷itch, ʇxǝʇ uʍop ǝpᴉsdn, Ｖａｐｏｒ, Ⓑⓤⓑⓑⓛⓔⓢ…) or big letters drawn in emoji and Braille, sized for an iPhone bubble, with a live preview of how it looks in iPhone Messages. Start with an emoji ("🎉 GRATTIS") to paint the letters with it.
 - **Local, owner-only history**: stored in `~/.local/share/blue/blue.db` (`0600`, SQLite WAL); the Flatpak keeps it in `~/.var/app/io.github.maxberggren.Blue/`.
 
 > **Note:** Bluetooth MAP only exposes messages received while connected and recent inbox listings; iOS does not expose full iCloud Messages history archives, media attachments, tapbacks, or typing indicators over Bluetooth.
@@ -83,6 +84,7 @@ Needs Qt 6.4 or newer, which every current distribution ships.
 |---|---|
 | `Enter` | Send message |
 | `Shift+Enter` | Insert new line |
+| `Ctrl+E` | Remix the selected text (1–0 apply, `Shift+Enter` apply and send) |
 | `I` | Focus message input |
 | `Ctrl+N` / `N` | New conversation |
 | `Ctrl+K` / `/` | Search conversations |
@@ -113,6 +115,9 @@ blue-messages contacts [--json] [--search Q] [--limit N] # list or search synced
 blue-messages sync [--contacts] [--inbox] [--json]  # sync inbox and/or contacts over Bluetooth
 blue-messages watch [--json]                        # stream incoming messages live (NDJSON with --json)
 blue-messages mcp [--allow-send]                    # run an MCP stdio server for local AI agents
+blue-messages remix <text...> [--banner STYLE]      # print the text effects, or big letters
+blue-messages iphone-preview <out.png> <text...> [--effect ID] [--banner STYLE] [--dark]
+                                                    # render text as iPhone Messages would show it
 blue-messages screenshot <out.png>                  # render the window offscreen with demo data
 blue-messages skill install                         # install the agent skill to ~/.agents/skills/blue-messages/
 ```

@@ -36,6 +36,8 @@ Popup {
     signal copyCrossSelection()
     // Select all on a message selects the whole conversation (like Ctrl+A).
     signal selectWholeConversation()
+    // Remix… on the composer: restyle the selection (or all text).
+    signal remixRequested(int start, int end)
 
     // The link under the click, when it was on one.
     property string link: ""
@@ -52,7 +54,7 @@ Popup {
         // implicitHeight is not laid out until first shown, so compute it:
         // editable = 5 rows + separator, read-only = 2 rows (32px rows, no spacing).
         const linkRows = link.length > 0 ? (2 * 32 + 5) : 0
-        const h = !item.readOnly ? (5 * 32 + 5 + 8) : (2 * 32 + 8 + linkRows)
+        const h = !item.readOnly ? (6 * 32 + 10 + 8) : (2 * 32 + 8 + linkRows)
         anchorY = p.y
         x = Math.max(8, Math.min(p.x, parent.width - width - 8))
         y = placeY(h)
@@ -264,6 +266,29 @@ Popup {
                 } else {
                     menu.run(function(t) { t.selectAll() })
                 }
+            }
+        }
+
+        Rectangle {
+            visible: menu.editable
+            Layout.fillWidth: true
+            Layout.topMargin: 2
+            Layout.bottomMargin: 2
+            implicitHeight: 1
+            color: theme.borderSubtle
+        }
+
+        MenuRow {
+            visible: menu.editable
+            label: menu.hasSelection ? qsTr("Remix selection…") : qsTr("Remix text…")
+            shortcut: "Ctrl+E"
+            iconName: "sparkles"
+            active: menu.hasText
+            onTriggered: {
+                const s = menu.selStart
+                const e = menu.selEnd
+                menu.close()
+                menu.remixRequested(s, e)
             }
         }
     }

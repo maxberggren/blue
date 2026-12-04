@@ -8,6 +8,7 @@
 #include "protocol.h"
 #include "store.h"
 #include "theme.h"
+#include "textfx.h"
 #include "translator.h"
 
 #include <QCoreApplication>
@@ -30,6 +31,7 @@
 #include <QStandardPaths>
 #include <QDBusConnection>
 #include <QDBusInterface>
+#include <QSet>
 #include <QSysInfo>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -99,7 +101,11 @@ void usage(FILE *out) {
         "  watch [--json]                                Stream incoming messages live (NDJSON with --json)\n"
         "  mcp [--allow-send]                            Run an MCP (Model Context Protocol) JSON-RPC stdio server\n"
         "  screenshot <out.png> [--live-theme] [--setup] [--new-chat] [--help-overlay] [--lang CODE] [--size WxH] [--zoom Z] [--menu thread|rename]\n"
+        "                                                [--remix TEXT [--remix-row N] [--remix-select A:B] [--chip]]\n"
         "                                                Render the window offscreen with demo data\n"
+        "  remix <text...> [--banner STYLE] [--json]      Show the text effects (or big letters) for some text\n"
+        "  iphone-preview <out.png> <text...> [--effect ID] [--banner STYLE] [--dark] [--sent]\n"
+        "                                                Render text as it would look in iPhone Messages\n"
         "  skill install                                 Install the Blue agent skill to ~/.agents/skills/blue-messages/\n"
         "\n"
         "Target resolution:\n"
@@ -927,6 +933,86 @@ int cmdSkillInstall() {
     return 0;
 }
 
+QString joinedText(int argc, char **argv, int from) {
+    // Words after the command, skipping --flags and their values.
+    static const QSet<QByteArray> valued{"--banner", "--effect"};
+    QStringList words;
+    for (int i = from; i < argc; ++i) {
+        if (valued.contains(QByteArray(argv[i]))) { ++i; continue; }
+        if (argv[i][0] == '-' && argv[i][1] == '-') continue;
+        words << QString::fromLocal8Bit(argv[i]);
+    }
+    return words.join(' ').replace(QLatin1String("\\n"), QLatin1String("\n"));
+}
+
+int cmdRemix(int argc, char **argv) {
+    const QString text = joinedText(argc, argv, 2);
+    if (text.isEmpty()) {
+        usage(stderr);
+        return 1;
+    }
+    if (const char *style = optionValue(argc, argv, "--banner")) {
+        std::fprintf(stdout, "%s\n", blue::textfx::banner(text, QString::fromLatin1(style)).toUtf8().constData());
+        return 0;
+    }
+    QJsonArray arr;
+    for (const auto &e : blue::textfx::effects()) {
+        const QString out = blue::textfx::apply(e.id, text);
+        if (hasFlag(argc, argv, "--json"))
+            arr.append(QJsonObject{{"id", e.id}, {"name", e.name}, {"text", out}});
+        else
+            std::fprintf(stdout, "%-12s %s\n", e.name.toUtf8().constData(), out.toUtf8().constData());
+    }
+    if (hasFlag(argc, argv, "--json"))
+        std::fprintf(stdout, "%s\n", QJsonDocument(arr).toJson(QJsonDocument::Compact).constData());
+    return 0;
+}
+
+// Renders text the way iPhone Messages would show it, as a PNG (2x, like a
+// Retina screen). --effect and --banner apply a remix first.
+int cmdIphonePreview(int argc, char **argv) {
+    if (argc < 4) {
+        usage(stderr);
+        return 1;
+    }
+    const QString outPath = QString::fromLocal8Bit(argv[2]);
+    QString text = joinedText(argc, argv, 3);
+    if (const char *effect = optionValue(argc, argv, "--effect"))
+        text = blue::textfx::apply(QString::fromLatin1(effect), text);
+    if (const char *style = optionValue(argc, argv, "--banner"))
+        text = blue::textfx::banner(text, QString::fromLatin1(style));
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    qputenv("QT_SCALE_FACTOR", "2");
+    QGuiApplication app(argc, argv);
+    useColorEmojiFont();
+
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("previewText", text);
+    engine.rootContext()->setContextProperty("previewDark", hasFlag(argc, argv, "--dark"));
+    engine.rootContext()->setContextProperty("previewIncoming",
+        hasFlag(argc, argv, "--bare") ? QString() : QStringLiteral("Hur gick det idag? 😊"));
+    engine.rootContext()->setContextProperty("previewChrome", !hasFlag(argc, argv, "--bare"));
+    engine.loadData(QByteArrayLiteral(
+        "import QtQuick\n"
+        "Window {\n"
+        "  width: s.width; height: s.height; color: s.color; visible: true\n"
+        "  IphoneScreen { id: s; text: previewText; dark: previewDark; incoming: previewIncoming; showChrome: previewChrome }\n"
+        "}\n"), QUrl(QStringLiteral("qrc:/iphone-preview.qml")));
+    if (engine.rootObjects().isEmpty())
+        return 1;
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QEventLoop loop;
+    QTimer::singleShot(200, &loop, &QEventLoop::quit);
+    loop.exec();
+    const QImage img = window->grabWindow();
+    if (img.isNull() || !img.save(outPath)) {
+        std::fprintf(stderr, "blue-messages: failed to save %s\n", outPath.toUtf8().constData());
+        return 1;
+    }
+    std::fprintf(stdout, "Saved %s (%dx%d)\n", outPath.toUtf8().constData(), img.width(), img.height());
+    return 0;
+}
+
 int cmdScreenshot(int argc, char **argv) {
     if (argc < 3) {
         usage(stderr);
@@ -999,6 +1085,29 @@ int cmdScreenshot(int argc, char **argv) {
                 QMetaObject::invokeMethod(edit, "begin");
     }
 
+    // --remix TEXT [--remix-row N] [--remix-select A:B] opens Remix on that text
+    // (--chip shows the floating chip instead of the panel).
+    if (const char *remix = optionValue(argc, argv, "--remix")) {
+        QEventLoop settle;
+        QTimer::singleShot(120, &settle, &QEventLoop::quit);
+        settle.exec();
+        if (auto *edit = window->findChild<QObject *>(QStringLiteral("composer"))) {
+            const QString t = QString::fromUtf8(remix).replace(QLatin1String("\\n"), QLatin1String("\n"));
+            edit->setProperty("text", t);
+            int a = 0, b = int(t.size());
+            if (const char *sel = optionValue(argc, argv, "--remix-select"))
+                std::sscanf(sel, "%d:%d", &a, &b);
+            QMetaObject::invokeMethod(edit, "forceActiveFocus");
+            QMetaObject::invokeMethod(edit, "select", Q_ARG(int, a), Q_ARG(int, b));
+            if (!hasFlag(argc, argv, "--chip")) {
+                QMetaObject::invokeMethod(window, "openRemix");
+                if (const char *row = optionValue(argc, argv, "--remix-row"))
+                    if (auto *panel = window->findChild<QObject *>(QStringLiteral("remixPanel")))
+                        panel->setProperty("current", QString::fromLatin1(row).toInt());
+            }
+        }
+    }
+
     QEventLoop loop;
     QTimer::singleShot(260, &loop, &QEventLoop::quit);
     loop.exec();
@@ -1047,6 +1156,10 @@ int main(int argc, char *argv[]) {
             return cmdMcp(argc, argv);
         if (std::strcmp(cmd, "screenshot") == 0)
             return cmdScreenshot(argc, argv);
+        if (std::strcmp(cmd, "remix") == 0)
+            return cmdRemix(argc, argv);
+        if (std::strcmp(cmd, "iphone-preview") == 0)
+            return cmdIphonePreview(argc, argv);
         if (std::strcmp(cmd, "skill") == 0 && argc >= 3 && std::strcmp(argv[2], "install") == 0)
             return cmdSkillInstall();
         if (std::strcmp(cmd, "open") != 0 && cmd[0] != '-') {
@@ -1076,7 +1189,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     useColorEmojiFont();
     app.setApplicationName("blue");
-    app.setApplicationVersion("0.2.31");
+    app.setApplicationVersion("0.2.32");
     // The Wayland app_id must match the installed .desktop file for the dock icon.
     app.setDesktopFileName(blue::platform::inFlatpak() && !qEnvironmentVariableIsEmpty("FLATPAK_ID")
                                ? qEnvironmentVariable("FLATPAK_ID") : QStringLiteral("blue-messages"));

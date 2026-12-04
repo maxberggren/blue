@@ -24,6 +24,7 @@ HEADERS += \
     src/platform.h \
     src/protocol.h \
     src/store.h \
+    src/textfx.h \
     src/theme.h \
     src/translator.h \
     src/transport.h
@@ -41,6 +42,7 @@ SOURCES += \
     src/platform.cpp \
     src/protocol.cpp \
     src/store.cpp \
+    src/textfx.cpp \
     src/theme.cpp \
     src/translator.cpp
 

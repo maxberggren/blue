@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "textfx.h"
 #include "platform.h"
 #include "blueztransport.h"
 
@@ -1165,6 +1166,41 @@ QString Backend::formatThreadTime(qint64 epochMs) const {
     if (dt.date().daysTo(today) < 7)
         return loc.dayName(dt.date().dayOfWeek(), QLocale::ShortFormat);
     return loc.toString(dt.date(), QLocale::ShortFormat);
+}
+
+QVariantList Backend::textEffects(const QString &sample) const {
+    QVariantList out;
+    for (const auto &e : textfx::effects())
+        out.append(QVariantMap{{QStringLiteral("id"), e.id},
+                               {QStringLiteral("name"), tr(e.name.toUtf8().constData())},
+                               {QStringLiteral("preview"), textfx::apply(e.id, sample)}});
+    return out;
+}
+
+QString Backend::applyTextEffect(const QString &id, const QString &text) const {
+    return textfx::apply(id, text);
+}
+
+QVariantList Backend::bannerStyles() const {
+    QVariantList out;
+    for (const auto &b : textfx::bannerStyles())
+        out.append(QVariantMap{{QStringLiteral("id"), b.id},
+                               {QStringLiteral("name"), tr(b.name.toUtf8().constData())},
+                               {QStringLiteral("swatch"), b.swatch}});
+    return out;
+}
+
+QString Backend::makeBanner(const QString &text, const QString &style) const {
+    return textfx::banner(text, style);
+}
+
+QString Backend::lastIncomingText() const {
+    for (int row = 0; row < m_messagesModel.rowCount() && row < 40; ++row) {
+        const StoredMessage m = m_messagesModel.messageAtRow(row);
+        if (m.direction == QLatin1String("in") && !m.body.trimmed().isEmpty())
+            return m.body.size() > 160 ? m.body.left(157) + QStringLiteral("…") : m.body;
+    }
+    return {};
 }
 
 QString Backend::linkify(const QString &text, const QString &color) const {

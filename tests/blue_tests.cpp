@@ -14,6 +14,7 @@
 #include "protocol.h"
 #include "models.h"
 #include "store.h"
+#include "textfx.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -584,6 +585,51 @@ private slots:
         QVERIFY(backend.activeThreadGroupConfirmed());
         QVERIFY(backend.sendText("On my way!"));
         QCOMPARE(transport.lastRecipients, QStringList({"+46705550142", "nora@example.org"}));
+    }
+
+    void textEffectsAreDeterministicAndKeepSwedishLetters() {
+        using namespace blue::textfx;
+        QCOMPARE(effects().size(), 10);
+        QCOMPARE(apply(QStringLiteral("bold"), QStringLiteral("Hej")), QString::fromUcs4(U"\U0001D5DB\U0001D5F2\U0001D5F7"));
+        // å ä ö: the styled letter plus its ring or dots, so the word keeps its weight.
+        QCOMPARE(apply(QStringLiteral("bold"), QStringLiteral("på")), QString::fromUcs4(U"\U0001D5FD\U0001D5EE\u030A"));
+        // Emoji survive every effect whole (no split surrogate pairs).
+        for (const auto &e : effects())
+            QVERIFY2(apply(e.id, QStringLiteral("hej 🎉")).contains(QStringLiteral("🎉")), qPrintable(e.id));
+        // Vaporwave glues a word's letters together so the iPhone can't break inside it.
+        QCOMPARE(apply(QStringLiteral("vapor"), QStringLiteral("ok")), QStringLiteral("ｏ\u2060ｋ"));
+        // Upside down wraps first, so the lines still read bottom to top on the phone.
+        QCOMPARE(apply(QStringLiteral("flip"), QStringLiteral("aaaa bbbb cccc dddd eeee ffff gggg")).count('\n'), 1);
+        QCOMPARE(apply(QStringLiteral("leet"), QStringLiteral("leet")), QStringLiteral("l337"));
+        QCOMPARE(apply(QStringLiteral("mocking"), QStringLiteral("hello")), QStringLiteral("hElLo"));
+        QCOMPARE(apply(QStringLiteral("flip"), QStringLiteral("ab!")), QStringLiteral("¡qɐ"));
+        QCOMPARE(apply(QStringLiteral("vapor"), QStringLiteral("a b")), QStringLiteral("ａ\u3000ｂ"));
+        // Glitch must be the same every time, or the preview would lie.
+        QCOMPARE(apply(QStringLiteral("glitch"), QStringLiteral("zalgo")), apply(QStringLiteral("glitch"), QStringLiteral("zalgo")));
+        QVERIFY(apply(QStringLiteral("glitch"), QStringLiteral("zalgo")).size() > 10);
+        QCOMPARE(apply(QStringLiteral("nope"), QStringLiteral("same")), QStringLiteral("same"));
+    }
+
+    void bannersFitAnIphoneBubble() {
+        using namespace blue::textfx;
+        for (const auto &style : bannerStyles()) {
+            const QString b = banner(QStringLiteral("Grattis på dig!"), style.id);
+            QVERIFY2(!b.isEmpty(), qPrintable(style.id));
+            const QStringList rows = b.split('\n');
+            const int width = int(rows.first().toUcs4().size());
+            for (const QString &row : rows)
+                QCOMPARE(int(row.toUcs4().size()), width); // a clean rectangle, every row as wide
+            QVERIFY2(width <= (style.id == QLatin1String("dots") ? 20 : 11), qPrintable(style.id));
+        }
+        // Braille: blanks are U+2800 (as wide as the dots), never spaces.
+        QVERIFY(!banner(QStringLiteral("I I"), QStringLiteral("dots")).contains(' '));
+        QVERIFY(banner(QStringLiteral("   "), QStringLiteral("classic")).isEmpty());
+        // An emoji first paints the letters with it.
+        const QString painted = banner(QStringLiteral("🎉 OK"), QStringLiteral("classic"));
+        QVERIFY(painted.contains(QStringLiteral("🎉")) && !painted.contains(QStringLiteral("⬛")));
+        // Long words are cut evenly, never leaving one letter alone.
+        const QStringList grattis = banner(QStringLiteral("GRATTIS"), QStringLiteral("classic")).split('\n');
+        QCOMPARE(grattis.size(), 5 * 3 + 2);
     }
 
     void cutOffPreviewGetsItsFullText() {

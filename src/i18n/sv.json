@@ -10,8 +10,14 @@
   "No messages yet": "Inga meddelanden ännu",
   "No conversations yet": "Inga konversationer ännu",
   "Pair your iPhone in Setup or press Ctrl+N to start a conversation.": "Parkoppla din iPhone under Inställning eller tryck Ctrl+N för att starta en konversation.",
-  "%n contacts": { "one": "%n kontakt", "other": "%n kontakter" },
-  "Synced %n contacts from iPhone": { "one": "Synkroniserade %n kontakt från iPhone", "other": "Synkroniserade %n kontakter från iPhone" },
+  "%n contacts": {
+    "one": "%n kontakt",
+    "other": "%n kontakter"
+  },
+  "Synced %n contacts from iPhone": {
+    "one": "Synkroniserade %n kontakt från iPhone",
+    "other": "Synkroniserade %n kontakter från iPhone"
+  },
   "Keyboard shortcuts (?)": "Kortkommandon (?)",
   "Read and send iMessage, SMS, and RCS through your paired iPhone over Bluetooth.": "Läs och skicka iMessage, SMS och RCS via din parkopplade iPhone över Bluetooth.",
   "Set up iPhone": "Ställ in iPhone",
@@ -103,7 +109,10 @@
   "Reply": "Svara",
   "Reply not sent": "Svaret skickades inte",
   "Confirm the group recipients in Blue before replying.": "Bekräfta gruppens mottagare i Blue innan du svarar.",
-  "Copied %n message(s)": { "one": "Kopierade %n meddelande", "other": "Kopierade %n meddelanden" },
+  "Copied %n message(s)": {
+    "one": "Kopierade %n meddelande",
+    "other": "Kopierade %n meddelanden"
+  },
   "Open link": "Öppna länk",
   "Copy link": "Kopiera länk",
   "Me": "Jag",
@@ -153,5 +162,31 @@
   "Waiting %1": "Väntat %1",
   "Be patient: it can take a minute or two to show up.": "Ha tålamod: det kan ta en minut eller två innan den dyker upp.",
   "Still not there? Close and reopen Settings › Bluetooth on the iPhone.": "Fortfarande inte där? Stäng och öppna Inställningar › Bluetooth på iPhone igen.",
-  "The iPhone only says which group a message is in through its notifications. Go back to <b>Settings › Bluetooth</b> on the iPhone and scroll to the bottom: a <b>second “%1”</b> shows up under <b>Other Devices</b>. Tap it, tap <b>Pair</b>, then <b>Allow</b> notifications. Without this, group messages land in the sender's own chat.": "iPhone berättar bara vilken grupp ett meddelande hör till via sina notiser. Gå tillbaka till <b>Inställningar › Bluetooth</b> på iPhone och scrolla längst ner: en <b>andra ”%1”</b> dyker upp under <b>Andra enheter</b>. Tryck på den, tryck <b>Parkoppla</b> och sedan <b>Tillåt</b> notiser. Annars hamnar gruppmeddelanden i avsändarens egen chatt."
+  "The iPhone only says which group a message is in through its notifications. Go back to <b>Settings › Bluetooth</b> on the iPhone and scroll to the bottom: a <b>second “%1”</b> shows up under <b>Other Devices</b>. Tap it, tap <b>Pair</b>, then <b>Allow</b> notifications. Without this, group messages land in the sender's own chat.": "iPhone berättar bara vilken grupp ett meddelande hör till via sina notiser. Gå tillbaka till <b>Inställningar › Bluetooth</b> på iPhone och scrolla längst ner: en <b>andra ”%1”</b> dyker upp under <b>Andra enheter</b>. Tryck på den, tryck <b>Parkoppla</b> och sedan <b>Tillåt</b> notiser. Annars hamnar gruppmeddelanden i avsändarens egen chatt.",
+  "Remix": "Remixa",
+  "1–0 or ↵ apply · ⇧↵ apply and send · B big letters": "1–0 eller ↵ använd · ⇧↵ använd och skicka · B stora bokstäver",
+  "Big letters": "Stora bokstäver",
+  "How it looks in iPhone Messages": "Så ser det ut i iPhones Meddelanden",
+  "%1 lines tall: it scrolls on the phone. Fewer letters read better.": "%1 rader hög: den scrollar på telefonen. Färre bokstäver läses lättare.",
+  "Tip: start with an emoji to paint with it, like “🎉 GRATTIS”.": "Tips: börja med en emoji för att måla med den, som ”🎉 GRATTIS”.",
+  "Remix selection…": "Remixa markeringen…",
+  "Remix text…": "Remixa texten…",
+  "Remix text: styles and big letters": "Remixa text: stilar och stora bokstäver",
+  "Bold": "Fet",
+  "Script": "Skrivstil",
+  "Gothic": "Gotisk",
+  "Terminal": "Terminal",
+  "1337": "1337",
+  "Glitch": "Glitch",
+  "Upside down": "Upp och ner",
+  "Vaporwave": "Vaporwave",
+  "Bubbles": "Bubblor",
+  "Mocking": "Hånfull",
+  "Classic": "Klassisk",
+  "Matrix": "Matrix",
+  "Fire": "Eld",
+  "Love": "Kärlek",
+  "Rainbow": "Regnbåge",
+  "Sweden": "Sverige",
+  "Dots": "Prickar"
 }

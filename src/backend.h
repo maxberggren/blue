@@ -183,6 +183,14 @@ public:
     // Rich text with short clickable links, or "" when the text has none.
     Q_INVOKABLE QString linkLabelsToUrls(const QString &copied, const QString &body) const { return expandLinkLabels(copied, body); }
     Q_INVOKABLE QString linkify(const QString &text, const QString &color) const;
+    // Text remix for the composer: [{id, name, preview}] for the selected text,
+    // the result of one effect, and big-letter banners.
+    Q_INVOKABLE QVariantList textEffects(const QString &sample) const;
+    Q_INVOKABLE QString applyTextEffect(const QString &id, const QString &text) const;
+    Q_INVOKABLE QVariantList bannerStyles() const;
+    Q_INVOKABLE QString makeBanner(const QString &text, const QString &style) const;
+    // Newest received message in the open conversation (context for the preview).
+    Q_INVOKABLE QString lastIncomingText() const;
     // Original text of the message at a row of the conversation (row 0 = newest).
     Q_INVOKABLE QString messageBodyAt(int row) const { return m_messagesModel.messageAtRow(row).body; }
     // Copies text selected across several messages (rows oldest first, with the

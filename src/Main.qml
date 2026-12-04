@@ -76,6 +76,21 @@ ApplicationWindow {
         onTriggered: win.syncingSpin = false
     }
 
+    // Opens Remix for the composer's selection, or all of its text.
+    function openRemix() {
+        if (backend.activeThreadKey.length === 0 || composer.length === 0)
+            return
+        let s = composer.selectionStart
+        let e = composer.selectionEnd
+        if (e <= s) {
+            s = 0
+            e = composer.length
+        }
+        const p = composerBar.mapToItem(rootFocus, 16, 0)
+        remixPanel.contact = backend.activeThreadTitle
+        remixPanel.openFor(composer, s, e, p.x, p.y)
+    }
+
     function triggerSync() {
         win.syncingSpin = true
         syncSpinTimer.restart()
@@ -138,6 +153,7 @@ ApplicationWindow {
     Shortcut { sequence: "/"; enabled: !win.typingFocused; context: Qt.ApplicationShortcut; onActivated: searchField.forceInputFocus() }
     Shortcut { sequence: "I"; enabled: !win.typingFocused && backend.activeThreadKey.length > 0; context: Qt.ApplicationShortcut; onActivated: composer.forceActiveFocus() }
     Shortcut { sequence: "Ctrl+R"; context: Qt.ApplicationShortcut; onActivated: win.triggerSync() }
+    Shortcut { sequence: "Ctrl+E"; context: Qt.ApplicationShortcut; onActivated: win.openRemix() }
     Shortcut { sequence: "Ctrl+Down"; context: Qt.ApplicationShortcut; onActivated: backend.selectNextThread() }
     Shortcut { sequence: "Ctrl+Up"; context: Qt.ApplicationShortcut; onActivated: backend.selectPrevThread() }
     Shortcut { sequence: "J"; enabled: !win.typingFocused; context: Qt.ApplicationShortcut; onActivated: backend.selectNextThread() }
@@ -426,6 +442,23 @@ ApplicationWindow {
         crossSelectionActive: win.textSel !== null
         onCopyCrossSelection: win.copyTextSelection()
         onSelectWholeConversation: win.selectAllText()
+        onRemixRequested: function(start, end) {
+            composer.forceActiveFocus()
+            composer.select(start, end)
+            win.openRemix()
+        }
+    }
+
+    TextRemixPanel {
+        id: remixPanel
+        objectName: "remixPanel"
+        parent: rootFocus
+        onSendRequested: {
+            if (backend.sendText(composer.text)) {
+                composer.text = ""
+                backend.setDraftForThread(backend.activeThreadKey, "")
+            }
+        }
     }
 
     // Sidebar thread right-click context menu (styled to match Omarchy theme)
@@ -2397,6 +2430,59 @@ ApplicationWindow {
                                         }
                                     }
 
+                                    // Floating Remix chip over a selection in the composer.
+                                    Rectangle {
+                                        id: remixChip
+                                        objectName: "remixChip"
+                                        readonly property bool wanted: composer.activeFocus && composer.selectionEnd > composer.selectionStart
+                                                                      && !remixPanel.visible && backend.activeThreadKey.length > 0
+                                        readonly property rect selRect: composer.positionToRectangle(composer.selectionStart)
+                                        z: 20
+                                        x: Math.max(4, Math.min(parent.width - width - 4,
+                                                    composer.mapToItem(parent, selRect.x, 0).x - 6))
+                                        y: -height - 8
+                                        width: chipContent.implicitWidth + 20
+                                        height: 30
+                                        radius: 15
+                                        color: theme.accent
+                                        opacity: wanted ? 1 : 0
+                                        visible: opacity > 0.01
+                                        scale: wanted ? 1 : 0.85
+                                        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
+
+                                        Row {
+                                            id: chipContent
+                                            anchors.centerIn: parent
+                                            spacing: 6
+                                            Image {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 14; height: 14
+                                                sourceSize.width: 28; sourceSize.height: 28
+                                                source: "image://icon/sparkles/" + theme.hex(theme.accentForeground)
+                                            }
+                                            Label {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: qsTr("Remix")
+                                                font.pixelSize: 12
+                                                font.weight: Font.DemiBold
+                                                color: theme.accentForeground
+                                            }
+                                            Label {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: "Ctrl+E"
+                                                font.pixelSize: 10
+                                                color: theme.accentForeground
+                                                opacity: 0.7
+                                            }
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.openRemix()
+                                        }
+                                    }
+
                                     ScrollView {
                                         id: composerScroll
                                         anchors.fill: parent
@@ -2415,6 +2501,7 @@ ApplicationWindow {
 
                                         TextEdit {
                                             id: composer
+                                            objectName: "composer"
                                             width: composerScroll.availableWidth
                                             height: Math.max(composerScroll.availableHeight, contentHeight)
                                             verticalAlignment: TextEdit.AlignVCenter

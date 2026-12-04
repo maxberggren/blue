@@ -789,23 +789,31 @@ void BluezTransport::attemptClassicReconnect() {
                               errMsg.contains(QStringLiteral("br-connection-busy"), Qt::CaseInsensitive) ||
                               errMsg.contains(QStringLiteral("busy"), Qt::CaseInsensitive);
             if (busy && !m_status.classicConnected) {
-                // BlueZ's BR/EDR state machine can wedge in InProgress after walking out of range;
-                // a clean Disconnect() on the BR/EDR bearer resets it without dropping LE/ANCS.
+                // BlueZ's BR/EDR state machine can wedge in InProgress after walking out of range.
+                // First try a clean Disconnect() on the BR/EDR bearer, which keeps LE/ANCS up.
+                // That does nothing when Classic is already down ("Not Connected"), and the
+                // device can stay stuck for hours; then only a full Device1.Disconnect() clears it.
                 const QString path = devicePathForAddress(m_status.targetAddress);
+                ++m_classicBusyStreak;
                 if (!path.isEmpty()) {
-                    QDBusMessage disc = QDBusMessage::createMethodCall(kBluezService, path, resetIface, "Disconnect");
+                    const QString iface = m_classicBusyStreak >= 2 ? QStringLiteral("org.bluez.Device1") : resetIface;
+                    QDBusMessage disc = QDBusMessage::createMethodCall(kBluezService, path, iface, "Disconnect");
                     QDBusConnection::systemBus().asyncCall(disc);
+                    if (m_classicBusyStreak >= 2)
+                        m_classicBusyStreak = 0;
                 }
                 m_nextClassicDialMs = QDateTime::currentMSecsSinceEpoch() + 2500;
                 m_classicBackoffMs = 5000;
                 return;
             }
+            m_classicBusyStreak = 0;
             // Exponential backoff (5s -> 10s -> 20s -> 30s) avoids flapping while away
             // while still reconnecting promptly once back in range.
             m_nextClassicDialMs = QDateTime::currentMSecsSinceEpoch() + m_classicBackoffMs;
             m_classicBackoffMs = qMin(m_classicBackoffMs * 2, 30000);
             return;
         }
+        m_classicBusyStreak = 0;
         m_classicBackoffMs = 5000;
         m_nextClassicDialMs = 0;
         refreshDevices();
@@ -1806,6 +1814,20 @@ void BluezTransport::onBluezPropertiesChanged(const QString &interface, const QV
 
         if (info.address == m_status.targetAddress && changed.contains("Connected") && !m_hasBredrBearer) {
             handleClassicConnectionChanged(info.connected);
+        }
+        // Device1.Connected false means every link to the phone is down, LE included.
+        // iPhones often expose no Bearer.LE1 object, so this is the only sign that
+        // the notification link (group chats) has gone too.
+        if (info.address == m_status.targetAddress && changed.contains("Connected") && !info.connected) {
+            m_leConnected = false;
+            m_ancsNotifSubscribed = false;
+            m_ancsDataSubscribed = false;
+            m_ancsParser.reset();
+            m_leDialAttempted = false;
+            if (m_status.ancsConnected) {
+                m_status.ancsConnected = false;
+                emit statusChanged();
+            }
         }
         if (info.address == m_status.targetAddress && changed.contains("ServicesResolved") &&
             changed.value("ServicesResolved").toBool()) {

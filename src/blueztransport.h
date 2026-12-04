@@ -208,6 +208,7 @@ private:
     bool m_leDialInFlight = false;
     bool m_classicDialInFlight = false;
     int m_classicBackoffMs = 5000;
+    int m_classicBusyStreak = 0;   // consecutive "In Progress" dial results
     qint64 m_nextClassicDialMs = 0;
     qint64 m_lastFocusNudgeMs = 0;
     bool m_ancsAdvRegistered = false;

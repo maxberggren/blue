@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.30" date="2026-12-04">
+      <description><p>Blue reconnects to the iPhone after BlueZ gets stuck reporting a connection "In Progress" (for example overnight), instead of staying disconnected. Group chats no longer show as connected while the phone is gone.</p></description>
+    </release>
     <release version="0.2.29" date="2026-12-03">
       <description><p>The iPhone's audio always stays on the phone; the setting to play it on the computer is gone.</p></description>
     </release>

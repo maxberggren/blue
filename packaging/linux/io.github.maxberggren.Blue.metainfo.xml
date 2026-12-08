@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.34" date="2026-12-08">
+      <description><p>The Remix panel no longer jumps around while you hover the big-letter styles.</p></description>
+    </release>
     <release version="0.2.33" date="2026-12-08">
       <description><p>Message notifications have no Reply button any more: click one to open the conversation. Remix gets taller letters for short words, real bold Gothic letters in its previews, and a scrollable iPhone preview.</p></description>
     </release>

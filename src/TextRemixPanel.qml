@@ -15,6 +15,8 @@ Popup {
     property string contact: ""
     property string incoming: ""
     property int current: 0         // highlighted row: 0–9 effects, 10+ banners
+    property real bottomAnchor: 0   // the panel's bottom edge sits just above this
+    y: Math.max(8, bottomAnchor - height - 8)
 
     property var effects: []
     property var banners: []
@@ -61,7 +63,7 @@ Popup {
         if (current >= count)
             current = 0
         x = Math.max(8, Math.min(anchorX, parent.width - 140 - 380))
-        y = Math.max(8, anchorY - height - 8)
+        bottomAnchor = anchorY
         open()
         keys.forceActiveFocus()
     }
@@ -287,7 +289,6 @@ Popup {
                             readonly property int row: panel.effects.length + index
                             readonly property bool hot: panel.current === row
                             implicitWidth: chipRow.implicitWidth + 14
-                            Behavior on implicitWidth { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                             implicitHeight: 34
                             radius: theme.smallRadius + 2
                             color: hot ? theme.selection : theme.surface
@@ -310,14 +311,6 @@ Popup {
                                     color: theme.textPrimary
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
-                                Label {
-                                    // Name only while picked, so all styles fit on one row.
-                                    visible: chip.hot
-                                    text: chip.modelData.name
-                                    font.pixelSize: 11
-                                    color: chip.hot ? theme.textPrimary : theme.textSecondary
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
                             }
                             MouseArea {
                                 anchors.fill: parent
@@ -334,11 +327,21 @@ Popup {
                     Layout.fillWidth: true
                     Layout.leftMargin: 4
                     Layout.topMargin: 6
-                    readonly property int rows: panel.current >= panel.effects.length ? panel.resultFor(panel.current).split("\n").length : 0
+                    // Always two lines high, whatever it says, so hovering the
+                    // styles never resizes (and moves) the panel.
+                    Layout.preferredHeight: Math.ceil(fontMetrics.height * 2) + 2
+                    verticalAlignment: Text.AlignTop
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    readonly property bool onBanner: panel.current >= panel.effects.length
+                    readonly property int rows: onBanner ? panel.resultFor(panel.current).split("\n").length : 0
+                    readonly property string styleName: onBanner && panel.banners[panel.current - panel.effects.length]
+                                                        ? panel.banners[panel.current - panel.effects.length].name + " · " : ""
                     text: rows > 14
-                          ? qsTr("%1 lines tall: it scrolls on the phone. Fewer letters read better.").arg(rows)
-                          : qsTr("Tip: start with an emoji to paint with it, like “🎉 GRATTIS”.")
+                          ? styleName + qsTr("%1 lines tall: it scrolls on the phone. Fewer letters read better.").arg(rows)
+                          : styleName + qsTr("Tip: start with an emoji to paint with it, like “🎉 GRATTIS”.")
                     wrapMode: Text.WordWrap
+                    FontMetrics { id: fontMetrics; font.pixelSize: 10 }
                     font.pixelSize: 10
                     color: rows > 14 ? theme.warning : theme.textMuted
                 }

@@ -106,9 +106,6 @@
   "Rename…": "Byt namn…",
   "Enter to save · leave empty to use “%1” from your iPhone": "Enter för att spara · lämna tomt för att använda ”%1” från din iPhone",
   "Enter to save · Esc to cancel": "Enter för att spara · Esc för att avbryta",
-  "Reply": "Svara",
-  "Reply not sent": "Svaret skickades inte",
-  "Confirm the group recipients in Blue before replying.": "Bekräfta gruppens mottagare i Blue innan du svarar.",
   "Copied %n message(s)": {
     "one": "Kopierade %n meddelande",
     "other": "Kopierade %n meddelanden"

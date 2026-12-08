@@ -51,6 +51,9 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="0.2.33" date="2026-12-08">
+      <description><p>Message notifications have no Reply button any more: click one to open the conversation. Remix gets taller letters for short words, real bold Gothic letters in its previews, and a scrollable iPhone preview.</p></description>
+    </release>
     <release version="0.2.32" date="2026-12-04">
       <description><p>Remix: select text in the composer and press Ctrl+E for ten Unicode styles (bold, script, gothic, glitch, upside down, vaporwave and more) or big letters drawn with emoji or Braille, sized for an iPhone message bubble, with a live preview of how it will look in iPhone Messages.</p></description>
     </release>

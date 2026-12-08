@@ -197,21 +197,6 @@ void BluezTransport::start() {
                         QStringLiteral("org.freedesktop.Notifications"),
                         QStringLiteral("NotificationClosed"),
                         this, SLOT(onNotificationClosed(quint32,quint32)));
-        session.connect(QStringLiteral("org.freedesktop.Notifications"),
-                        QStringLiteral("/org/freedesktop/Notifications"),
-                        QStringLiteral("org.freedesktop.Notifications"),
-                        QStringLiteral("NotificationReplied"),
-                        this, SLOT(onNotificationReplied(quint32,QString)));
-        // Notification servers that support typing a reply advertise "inline-reply".
-        QDBusMessage caps = QDBusMessage::createMethodCall(
-            "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-            "org.freedesktop.Notifications", "GetCapabilities");
-        auto *capsWatcher = new QDBusPendingCallWatcher(session.asyncCall(caps), this);
-        connect(capsWatcher, &QDBusPendingCallWatcher::finished, this, [this, capsWatcher] {
-            capsWatcher->deleteLater();
-            QDBusPendingReply<QStringList> reply = *capsWatcher;
-            m_notifInlineReply = !reply.isError() && reply.value().contains(QStringLiteral("inline-reply"));
-        });
     }
 
     checkObexAvailability();
@@ -1984,14 +1969,10 @@ void BluezTransport::showDesktopNotification(const QString &title, const QString
     if (!iconPath.isEmpty())
         hints.insert(QStringLiteral("image-path"), iconPath);
     QStringList actions;
-    if (!threadKey.isEmpty()) {
+    // Only the "default" action: clicking the notification opens the
+    // conversation, with no buttons on it.
+    if (!threadKey.isEmpty())
         actions << QStringLiteral("default") << tr("Open");
-        if (m_notifInlineReply) {
-            actions << QStringLiteral("inline-reply") << tr("Reply");
-            hints.insert(QStringLiteral("x-kde-reply-placeholder-text"), tr("Reply to %1").arg(title));
-            hints.insert(QStringLiteral("x-kde-reply-submit-button-text"), tr("Send"));
-        }
-    }
     msg << QStringLiteral("Blue")
         << quint32(0)
         << (iconPath.isEmpty() ? desktopEntry : iconPath)
@@ -2016,12 +1997,6 @@ void BluezTransport::onNotificationActionInvoked(quint32 id, const QString &) {
     const QString key = m_notifThreads.take(id);
     if (!key.isEmpty())
         emit notificationActivated(key);
-}
-
-void BluezTransport::onNotificationReplied(quint32 id, const QString &text) {
-    const QString key = m_notifThreads.take(id);
-    if (!key.isEmpty() && !text.trimmed().isEmpty())
-        emit notificationReplied(key, text);
 }
 
 void BluezTransport::onNotificationClosed(quint32 id, quint32) {

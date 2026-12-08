@@ -98,7 +98,6 @@ private slots:
     void onPbapInterfacesRemoved(const QDBusObjectPath &path, const QStringList &interfaces);
     void onNotificationActionInvoked(quint32 id, const QString &actionKey);
     void onNotificationClosed(quint32 id, quint32 reason);
-    void onNotificationReplied(quint32 id, const QString &text);
     void onReconnectTick();
 
 private:
@@ -178,7 +177,6 @@ private:
     QTimer m_catchupTimer;
     QTimer m_sendWaitTimer;
     QHash<quint32, QString> m_notifThreads;
-    bool m_notifInlineReply = false; // the notification server can show a reply box
     QHash<QString, QString> m_mapHandleToPath;
     QHash<QString, IncomingMessage> m_partialMessages;
 

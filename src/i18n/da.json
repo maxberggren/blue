@@ -106,9 +106,6 @@
   "Rename…": "Omdøb…",
   "Enter to save · leave empty to use “%1” from your iPhone": "Enter for at gemme · lad feltet være tomt for at bruge “%1” fra din iPhone",
   "Enter to save · Esc to cancel": "Enter for at gemme · Esc for at annullere",
-  "Reply": "Svar",
-  "Reply not sent": "Svaret blev ikke sendt",
-  "Confirm the group recipients in Blue before replying.": "Bekræft gruppens modtagere i Blue, før du svarer.",
   "Copied %n message(s)": {
     "one": "Kopierede %n besked",
     "other": "Kopierede %n beskeder"
